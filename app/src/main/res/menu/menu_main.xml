@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "更多" menu, opened from the pulldown action area (no toolbar any more). -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/action_check_updates"
+        android:title="@string/action_check_updates" />
+    <item
+        android:id="@+id/action_script_menu"
+        android:title="@string/action_script_menu" />
+    <item
+        android:id="@+id/action_keepalive"
+        android:title="@string/action_keepalive" />
+    <item
+        android:id="@+id/action_top_safe_area"
+        android:title="@string/action_top_safe_area" />
+    <item
+        android:id="@+id/action_bottom_safe_area"
+        android:title="@string/action_bottom_safe_area" />
+    <item
+        android:id="@+id/action_pulldown_trigger"
+        android:title="@string/action_pulldown_trigger" />
+    <item
+        android:id="@+id/action_exit"
+        android:title="@string/action_exit" />
+    <item
+        android:id="@+id/action_about"
+        android:title="@string/action_about" />
+</menu>

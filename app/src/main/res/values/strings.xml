@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">银河奶牛放置</string>
+    <string name="toolbar_content_description">%1$s，%2$s</string>
+
+    <!-- Toolbar and overflow menu -->
+    <string name="action_reload">重新载入</string>
+    <string name="action_scripts">脚本管理</string>
+    <string name="action_check_updates">检查脚本更新</string>
+    <string name="action_script_menu">脚本菜单</string>
+    <string name="action_keepalive">保活状态与电池优化</string>
+    <string name="action_exit">退出游戏</string>
+    <string name="action_about">关于</string>
+    <string name="retry">重试</string>
+    <string name="enter_anyway">仍然进入游戏</string>
+    <string name="cancel">取消</string>
+    <string name="close">关闭</string>
+    <string name="view_scripts">查看脚本</string>
+
+    <!-- First launch / loading / error layers -->
+    <string name="first_run_loading">正在从来源站点获取脚本（仅首次需要）</string>
+    <string name="first_run_failed_title">未能获取脚本</string>
+    <string name="first_run_failed_detail">未能从来源站点获取任何脚本。请检查网络后重试，或仍然进入游戏（脚本功能将不可用）。</string>
+    <string name="first_run_error_detail">详情：%1$s</string>
+    <string name="first_run_still_loading">正在获取脚本，请稍候…</string>
+    <string name="page_loading">正在加载游戏…</string>
+    <string name="page_error_title">页面加载失败</string>
+    <string name="page_error_detail">%1$s（错误码 %2$d）\n请检查网络后重试。</string>
+    <string name="http_error_detail">服务器返回 HTTP %1$d。\n请稍后重试。</string>
+    <string name="ssl_error_title">安全证书错误</string>
+    <string name="ssl_error_detail">已阻止不安全的连接。请检查网络或系统时间后重试。</string>
+    <string name="renderer_crashed_title">页面渲染进程已崩溃</string>
+    <string name="renderer_crashed_detail">正在重新建立页面并重新加载游戏。如无响应可点击“重试”。</string>
+    <string name="webview_unsupported_banner">⚠ 当前 Android System WebView 不支持 document-start 注入，请更新 Android System WebView；脚本将使用降级注入。</string>
+    <string name="webview_upgrade_title">请更新 Android System WebView</string>
+    <string name="webview_upgrade_message">当前 Android System WebView 版本过旧，不支持 document-start 注入，脚本可能无法正常工作。\n\n请到应用商店更新“Android System WebView”，然后重新启动本应用。</string>
+    <string name="webview_upgrade_positive">去更新</string>
+    <string name="webview_upgrade_negative">知道了</string>
+    <string name="engine_init_failed">脚本引擎初始化失败；游戏仍可正常进入，但脚本不会加载。</string>
+
+    <!-- Script manager -->
+    <string name="scripts_dialog_title">脚本管理</string>
+    <string name="scripts_incompat_notice">已知兼容性提示：Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 存在兼容问题。本应用不会自动禁用任何脚本，请自行决定启用哪些脚本。</string>
+    <string name="scripts_summary">已启用 %1$d / %2$d · 已安装 %3$d</string>
+    <string name="scripts_empty">暂无脚本记录</string>
+    <string name="scripts_check_update">检查更新</string>
+    <string name="scripts_reload">重新载入</string>
+    <string name="scripts_checking">正在检查脚本更新…</string>
+    <string name="scripts_status_up_to_date">所有脚本均为最新版本</string>
+    <string name="scripts_status_updates_found">发现 %1$d 个更新、%2$d 个新安装；重新载入后生效。</string>
+    <string name="scripts_status_mixed">发现 %1$d 个更新、%2$d 个新安装，%3$d 个失败；重新载入后生效。</string>
+    <string name="scripts_check_errors">有 %1$d 个脚本检查失败</string>
+    <string name="scripts_check_incomplete">脚本检查未完成，请重试</string>
+    <string name="scripts_check_failed_to_start">无法启动脚本检查，请稍后重试</string>
+    <string name="scripts_toggle_hint">开关已保存，重新载入页面后生效。</string>
+    <string name="scripts_reload_after_toggle">脚本开关已保存，重新载入后生效</string>
+    <string name="script_enabled">启用</string>
+    <string name="script_version_format">版本 %1$s</string>
+    <string name="script_source_format">来源：%1$s</string>
+    <string name="script_source_unknown">来源：未知</string>
+    <string name="script_last_checked_format">最后检查：%1$s</string>
+    <string name="script_last_checked_never">最后检查：尚未检查</string>
+    <string name="script_error_format">⚠ %1$s</string>
+    <string name="script_menu_title">脚本菜单</string>
+    <string name="script_menu_empty">当前页面没有可用的脚本菜单命令，请先重新载入或等待脚本加载</string>
+    <string name="script_menu_invoke_failed">执行脚本菜单命令失败</string>
+
+    <!-- JavaScript dialogs -->
+    <string name="js_dialog_title">脚本提示</string>
+    <string name="js_prompt_title">脚本请求输入</string>
+    <string name="js_prompt_hint">输入内容</string>
+
+    <!-- Notifications -->
+    <string name="channel_keepalive_name">后台运行</string>
+    <string name="channel_keepalive_description">后台运行游戏时的最简静默通知</string>
+    <string name="channel_keepalive_low_name">后台运行（兼容）</string>
+    <string name="channel_updates_name">脚本更新</string>
+    <string name="channel_updates_description">脚本版本更新通知</string>
+    <string name="channel_scripts_name">脚本通知</string>
+    <string name="channel_scripts_description">油猴脚本通过 GM_notification 发出的通知</string>
+    <string name="keepalive_notification_text">点击返回游戏</string>
+    <string name="notification_reload">重新载入</string>
+    <string name="notification_exit">退出</string>
+    <string name="update_notification_title">脚本更新</string>
+    <string name="update_notification_content">%1$s 已更新，点击重新载入以应用。</string>
+    <string name="script_notification_default_title">脚本通知</string>
+    <string name="notification_permission_granted">通知权限已授予</string>
+    <string name="notification_permission_denied">未授予通知权限：保活通知与更新通知将不可见</string>
+    <string name="notification_permission_action">通知权限</string>
+
+    <!-- Keepalive / battery optimization -->
+    <string name="keepalive_dialog_title">保活状态</string>
+    <string name="keepalive_status_not_running">● 保活未运行</string>
+    <string name="keepalive_status_running_optimized">● 保活运行中 · 已忽略电池优化</string>
+    <string name="keepalive_status_running_not_optimized">● 保活运行中 · 建议关闭电池优化</string>
+    <string name="state_running">运行中</string>
+    <string name="state_not_running">未运行</string>
+    <string name="state_held">已持有</string>
+    <string name="state_not_held">未持有</string>
+    <string name="state_allowed">已允许（不受限制）</string>
+    <string name="state_restricted">系统限制中（建议关闭电池优化）</string>
+    <string name="state_enabled">已开启</string>
+    <string name="state_disabled">未开启</string>
+    <string name="keepalive_dialog_message">前台服务：%1$s\n唤醒锁（PARTIAL_WAKE_LOCK）：%2$s\n电池优化：%3$s\n通知权限：%4$s\n\n应用退到后台或熄屏后，会通过 specialUse 前台服务、唤醒锁、WifiLock 以及 WebView 页面可见性保活（覆写 onWindowVisibilityChanged / onVisibilityChanged，让 Chromium 不把页面标为 hidden），尽量防止游戏页面的计时器被冻结、页面被卸载。\n\nAndroid WebView 的后台节流与厂商省电策略仍可能限制后台运行；建议关闭电池优化，并在系统设置中允许后台运行。\n\n只有明确退出（通知“退出”、菜单“退出游戏”、连续按两次返回键，或从最近任务划掉应用）时才会停止保活并结束进程。</string>
+    <string name="keepalive_battery_action">关闭电池优化</string>
+    <string name="app_settings">应用设置</string>
+    <string name="unable_to_open_settings">无法打开系统设置</string>
+
+    <!-- Exit -->
+    <string name="back_press_exit_hint">再按一次返回键退出（将停止后台保活）</string>
+    <string name="exit_confirm_title">退出游戏？</string>
+    <string name="exit_confirm_message">退出后将停止后台保活、释放唤醒锁并结束游戏页面。确定要退出吗？</string>
+    <string name="exit_confirm_positive">退出</string>
+
+    <!-- Misc -->
+    <string name="checking_updates">正在检查脚本更新…</string>
+    <string name="no_app_for_link">没有可打开该链接的应用</string>
+    <string name="about_title">关于</string>
+    <string name="about_message">银河奶牛放置 · Android WebView 壳\n版本 %1$s\n\n固定页面：https://www.milkywayidle.com/game?characterId=681769\n\n本应用为个人使用的非官方 WebView 壳。脚本正文不随 APK 打包，而是在首次启动时从各脚本 @updateURL 指定的来源站获取，之后检查更新并通知。脚本内容由第三方提供，请自行判断风险。\n\n后台保活：specialUse 前台服务、PARTIAL_WAKE_LOCK、WifiLock，以及 WebView 页面可见性保活。系统 WebView 的后台节流与厂商省电策略仍可能限制后台运行。</string>
+
+    <!-- 1.1.0: pulldown action area -->
+    <string name="pulldown_hint">继续下拉</string>
+    <string name="pulldown_more">更多</string>
+    <string name="pulldown_action_reload">重新载入</string>
+    <string name="pulldown_action_scripts">脚本管理</string>
+
+    <!-- 1.1.0: adjustable top safe area -->
+    <string name="action_top_safe_area">顶部安全区</string>
+    <string name="top_safe_title">顶部安全区</string>
+    <string name="top_safe_subtitle">避开屏幕圆角与挖孔，让游戏顶部 UI 完整可见</string>
+    <string name="top_safe_preview">实时预览</string>
+    <string name="top_safe_preview_hint">拖动滑块实时更新</string>
+    <string name="top_safe_preview_band">安全区 %1$d dp</string>
+    <string name="top_safe_preview_ok">✓ UI 完整</string>
+    <string name="top_safe_height_label">顶部留白高度</string>
+    <string name="top_safe_range">0–120dp</string>
+    <string name="top_safe_value">%1$d dp</string>
+    <string name="top_safe_min">0dp</string>
+    <string name="top_safe_max">120dp</string>
+    <string name="top_safe_example">示例 48dp</string>
+    <string name="top_safe_drag_hint">拖动滑块实时预览</string>
+    <string name="top_safe_auto_title">自动适配圆角 / 挖孔</string>
+    <string name="top_safe_recommended">推荐 %1$d dp</string>
+    <string name="top_safe_auto_desc">自动 = 圆角 / 挖孔所需最大高度</string>
+    <string name="top_safe_restore_auto">恢复自动</string>
+    <string name="top_safe_done">完成</string>
+    <string name="top_safe_slider_desc">顶部留白高度</string>
+    <string name="top_safe_auto_switch_desc">自动适配圆角与挖孔</string>
+
+    <!-- 1.1.4 bottom safe area / persistent system navigation bar -->
+    <string name="action_bottom_safe_area">底部安全区</string>
+    <string name="bottom_safe_title">底部安全区</string>
+    <string name="bottom_safe_subtitle">在屏幕底部留出空间，避免导航栏、圆角或挖孔遮住游戏 UI</string>
+    <string name="bottom_safe_preview">实时预览</string>
+    <string name="bottom_safe_preview_hint">拖动滑块实时更新</string>
+    <string name="bottom_safe_preview_band">底部安全区 %1$d dp</string>
+    <string name="bottom_safe_preview_ok">✓ 安全区足够</string>
+    <string name="bottom_safe_preview_nav_gesture">系统导航栏（手势条）</string>
+    <string name="bottom_safe_preview_nav_three">系统导航栏（三键）</string>
+    <string name="bottom_safe_height_label">底部留白高度</string>
+    <string name="bottom_safe_value">%1$d dp</string>
+    <string name="bottom_safe_range">%1$d–120dp</string>
+    <string name="bottom_safe_min">%1$d dp</string>
+    <string name="bottom_safe_max">120dp</string>
+    <string name="bottom_safe_example">含系统导航栏</string>
+    <string name="bottom_safe_drag_hint">拖动滑块实时预览</string>
+    <string name="bottom_safe_auto_title">自动适配导航栏 / 圆角 / 挖孔</string>
+    <string name="bottom_safe_recommended">推荐 %1$d dp</string>
+    <string name="bottom_safe_auto_desc">自动 = 导航栏 / 圆角 / 挖孔所需最大高度（含系统导航栏）</string>
+    <string name="bottom_safe_restore_auto">恢复自动</string>
+    <string name="bottom_safe_done">完成</string>
+    <string name="bottom_safe_slider_desc">底部留白高度</string>
+    <string name="bottom_safe_auto_switch_desc">自动适配导航栏、圆角与挖孔</string>
+
+    <!-- 1.1.4 configurable top-edge pull-down trigger zone -->
+    <string name="action_pulldown_trigger">下拉触发区</string>
+    <string name="pulldown_trigger_title">下拉触发区</string>
+    <string name="pulldown_trigger_subtitle">页面到最顶部后，只有从屏幕上方这条区域开始向下拖，才能拉出操作区（重新载入 / 脚本管理 / 更多）</string>
+    <string name="pulldown_trigger_preview">实时预览</string>
+    <string name="pulldown_trigger_preview_hint">拖动滑块实时更新</string>
+    <string name="pulldown_trigger_preview_band">触发区 %1$d dp</string>
+    <string name="pulldown_trigger_height_label">触发区高度</string>
+    <string name="pulldown_trigger_range">24–240dp</string>
+    <string name="pulldown_trigger_min">24dp</string>
+    <string name="pulldown_trigger_max">240dp</string>
+    <string name="pulldown_trigger_origin_note">从游戏页面顶部（顶部安全区下方）起算，覆盖屏幕全宽</string>
+    <string name="pulldown_trigger_value">%1$d dp</string>
+    <string name="pulldown_trigger_restore_default">恢复默认</string>
+    <string name="pulldown_trigger_done">完成</string>
+    <string name="pulldown_trigger_slider_desc">下拉触发区高度</string>
+    <string name="pulldown_trigger_drag_hint">拖动滑块实时预览</string>
+</resources>

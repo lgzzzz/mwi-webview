@@ -1,0 +1,2360 @@
+package com.lgz.mwishell;
+
+import android.Manifest;
+import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.MenuItem;
+import android.view.RoundedCorner;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.PopupMenu;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.textfield.TextInputEditText;
+
+import com.lgz.mwishell.engine.MenuCommand;
+import com.lgz.mwishell.engine.RefreshResult;
+import com.lgz.mwishell.engine.ScriptRecord;
+import com.lgz.mwishell.engine.UserscriptEngine;
+
+import java.text.DateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * The single activity of the shell: a full-window WebView for the fixed game URL
+ * plus loading / error layers, the script manager and keepalive controls.
+ *
+ * <p>Lifecycle notes:</p>
+ * <ul>
+ *     <li>The WebView is created once in {@link #onCreate(Bundle)}. Screen rotation
+ *     and multi-window resizes are handled through {@code configChanges}, so they
+ *     do not recreate the activity or the WebView.</li>
+ *     <li>{@link #onPause()} / {@link #onStop()} deliberately do nothing to the
+ *     WebView or the foreground service. Going Home or switching apps must keep
+ *     the page and its timers running.</li>
+ *     <li>Only an explicit exit stops the service and kills the process:
+ *     notification "退出" (served by {@link KeepAliveService#ACTION_EXIT}),
+ *     the overflow "退出游戏" confirmation, a double back press, or a recents
+ *     swipe (handled in {@link KeepAliveService#onTaskRemoved(Intent)}).</li>
+ *     <li>{@link #onDestroy()} only clears view references. It is never used to
+ *     stop the service. Rotation does not reach it because of configChanges.</li>
+ *     <li>Notification taps and actions arrive as extras on {@link #onNewIntent(Intent)}:
+ *     {@code com.lgz.mwishell.RELOAD}, {@code com.lgz.mwishell.OPEN_SCRIPTS},
+ *     {@code com.lgz.mwishell.EXIT}.</li>
+ *     <li>A renderer crash is handled in {@code onRenderProcessGone}: the crashed
+ *     WebView is shut down and destroyed (engine.shutdown() first), a new WebView
+ *     + UserscriptEngine are created and installed, and the game URL is loaded
+ *     again. An error layer with a retry button is shown during recovery.</li>
+ * </ul>
+ */
+public final class MainActivity extends AppCompatActivity
+        implements TopSafeAreaSheet.Host, BottomSafeAreaSheet.Host,
+        PulldownTriggerSheet.Host {
+
+    private static final String TAG = "MwiMain";
+
+    /** Fixed game URL (see ARCHITECTURE.md). */
+    public static final String GAME_URL =
+            "https://www.milkywayidle.com/game?characterId=681769";
+
+    /** Intent extras used by notifications and actions (contract with the runtime). */
+    public static final String EXTRA_RELOAD = "com.lgz.mwishell.RELOAD";
+    public static final String EXTRA_OPEN_SCRIPTS = "com.lgz.mwishell.OPEN_SCRIPTS";
+    public static final String EXTRA_EXIT = "com.lgz.mwishell.EXIT";
+
+    private static final int REQUEST_POST_NOTIFICATIONS = 2001;
+    private static final long DOUBLE_BACK_EXIT_INTERVAL_MS = 2000L;
+    private static final long RENDERER_REBUILD_DELAY_MS = 800L;
+
+    private enum UiMode {
+        /** First launch: downloading scripts from their source sites. */
+        FIRST_FETCH_LOADING,
+        /** First launch failed and no script could be installed: retry / enter anyway. */
+        FIRST_FETCH_FAILED,
+        /** The game page is loading (or reloading). */
+        PAGE_LOADING,
+        /** The game page is displayed. */
+        PAGE_READY,
+        /** Error layer is shown over the WebView (page error or renderer recovery). */
+        PAGE_ERROR
+    }
+
+    /** Runtime-only JS bridge name for the at-top scroll probe. */
+    private static final String JS_BRIDGE_NAME = "__mwiShellRuntime";
+
+    /**
+     * Injected after each top-level page load. It reports whether the page can
+     * still scroll upward and is currently at its top. MWI scrolls an inner div
+     * (not the window), so at-top is decided from:
+     *  - window / scrollingElement scroll position,
+     *  - the last element seen scrolling (capture-phase scroll listener),
+     *  - scrollable ancestors of elements under the viewport's centre, and
+     *  - a periodic slow scan of large visible scroll containers.
+     * It always calls __mwiShellRuntime.setAtTop (no "changed" gate) because
+     * onPageStarted resets the Java state and a surviving probe must re-report
+     * the current value. Runtime-owned: it never touches the userscript engine.
+     */
+    private static final String AT_TOP_PROBE_JS =
+                    "(function(){"
+                    + "if(window!==window.top)return;"
+                    + "var w=window;"
+                    + "try{"
+                    + "if(w.__mwiShellAtTopProbeRun){w.__mwiShellAtTopProbeRun();return;}"
+                    + "var activeScroller=null;"
+                    + "function isEl(n){return !!n&&n.nodeType===1;}"
+                    + "function isScrollable(e){"
+                    + "if(!isEl(e))return false;"
+                    + "try{"
+                    + "if(e.scrollHeight<=e.clientHeight+1)return false;"
+                    + "var oy=w.getComputedStyle(e).overflowY;"
+                    + "return oy==='auto'||oy==='scroll'||oy==='overlay';"
+                    + "}catch(err){return false;}"
+                    + "}"
+                    + "function chainScrolledAt(x,y){"
+                    + "var el=null;"
+                    + "try{el=document.elementFromPoint(x,y);}catch(err){el=null;}"
+                    + "while(isEl(el)){"
+                    + "try{if(el.scrollTop>0.5&&isScrollable(el))return true;}catch(err){}"
+                    + "el=el.parentElement;"
+                    + "}"
+                    + "return false;"
+                    + "}"
+                    + "function anyLargeScrollerScrolled(){"
+                    + "try{"
+                    + "var all=document.body?document.body.querySelectorAll('*'):[];"
+                    + "var minH=w.innerHeight*0.35;"
+                    + "for(var i=0;i<all.length;i++){"
+                    + "var e=all[i];"
+                    + "if(e.scrollTop>0.5&&e.clientHeight>=minH){"
+                    + "var r=e.getBoundingClientRect();"
+                    + "if(r.width>1&&r.height>1&&r.bottom>0&&r.top<w.innerHeight)return true;"
+                    + "}"
+                    + "}"
+                    + "}catch(err){}"
+                    + "return false;"
+                    + "}"
+                    + "function computeAtTop(deep){"
+                    + "try{"
+                    + "var se=document.scrollingElement||document.documentElement;"
+                    + "var y=Math.max(w.scrollY||0,w.pageYOffset||0,se?(se.scrollTop||0):0);"
+                    + "if(y>0.5)return false;"
+                    + "}catch(err){}"
+                    + "try{"
+                    + "if(isEl(activeScroller)&&activeScroller.isConnected!==false&&activeScroller.scrollTop>0.5&&isScrollable(activeScroller))return false;"
+                    + "}catch(err){}"
+                    + "try{"
+                    + "var cw=Math.max(1,w.innerWidth),ch=Math.max(1,w.innerHeight);"
+                    + "if(chainScrolledAt(cw/2,ch*0.5)||chainScrolledAt(cw/2,ch*0.35)||chainScrolledAt(cw/2,ch*0.65))return false;"
+                    + "}catch(err){}"
+                    + "if(deep&&anyLargeScrollerScrolled())return false;"
+                    + "return true;"
+                    + "}"
+                    + "function report(deep){"
+                    + "var atTop=computeAtTop(deep===true);"
+                    + "try{"
+                    + "if(w.__mwiShellRuntime&&w.__mwiShellRuntime.setAtTop)w.__mwiShellRuntime.setAtTop(!!atTop);"
+                    + "}catch(err){}"
+                    + "}"
+                    + "document.addEventListener('scroll',function(ev){"
+                    + "var t=ev.target;"
+                    + "if(isEl(t)){activeScroller=t;}"
+                    + "else if(t===document||t===w){activeScroller=null;}"
+                    + "report(false);"
+                    + "},true);"
+                    + "w.addEventListener('resize',function(){report(true);},true);"
+                    + "w.addEventListener('pageshow',function(){report(true);});"
+                    + "document.addEventListener('visibilitychange',function(){report(true);});"
+                    + "w.setInterval(function(){report(true);},800);"
+                    + "w.__mwiShellAtTopProbeRun=function(){report(true);};"
+                    + "report(true);"
+                    + "}catch(e){}"
+                    + "})();";
+
+    private View rootView;
+    private PulldownContainer pulldownContainer;
+    private FrameLayout webContainer;
+    private TopSafeAreaSettings topSafeAreaSettings;
+    /** Auto value recommended by the current display cutout / rounded corners. */
+    private int recommendedTopSafeDp;
+    /** Currently applied top safe area padding in dp (0-120). */
+    private int currentTopSafeDp;
+    private BottomSafeAreaSettings bottomSafeAreaSettings;
+    /** Auto bottom safe area (navigation bar / bottom rounded corners / cutout). */
+    private int recommendedBottomSafeDp;
+    /** Currently effective bottom safe area in dp, never below the nav bar. */
+    private int currentBottomSafeDp;
+    /** Live system navigation bar height in dp (rounded up). */
+    private int navBarMinDp;
+    /** Raw insets kept so live safe-area edits recompute bottom padding. */
+    private int imeBottomPx;
+    private int cutoutBottomPx;
+    private int navBarHeightPx;
+    private int insetLeftPx;
+    private int insetRightPx;
+    private int bottomInsetPx;
+    private TopSafeAreaSheet topSafeSheet;
+    private BottomSafeAreaSheet bottomSafeSheet;
+    private PulldownTriggerSettings pulldownTriggerSettings;
+    private PulldownTriggerSheet pulldownTriggerSheet;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final RuntimeJsBridge runtimeJsBridge = new RuntimeJsBridge();
+    private View loadingOverlay;
+    private ProgressBar loadingProgress;
+    private TextView loadingText;
+    private TextView loadingDetail;
+    private View loadingActions;
+    private MaterialButton retryFetchButton;
+    private MaterialButton enterAnywayButton;
+    private View errorOverlay;
+    private TextView errorTitleView;
+    private TextView errorDetailView;
+    private MaterialButton errorRetryButton;
+    private TextView webViewWarning;
+
+    private KeepAliveWebView webView;
+    private UserscriptEngine engine;
+    private boolean documentStartSupported = true;
+    private boolean firstRunFetchInProgress;
+    private boolean rendererLost;
+    private boolean webViewUpgradeDialogShown;
+    private Runnable errorRetryAction;
+
+    private Dialog scriptDialog;
+    private LinearLayout scriptRowsContainer;
+    private TextView scriptSummaryView;
+    private TextView scriptStatusView;
+    private boolean scriptsChangedPendingReload;
+
+    private UiMode uiMode;
+    private long lastBackPressedAt;
+    private Snackbar currentSnackbar;
+    private boolean activityDestroying;
+
+    private final Runnable rebuildRunnable = new Runnable() {
+        @Override
+        public void run() {
+            rebuildWebViewAndLoad();
+        }
+    };
+
+    // ---------------------------------------------------------------------
+    // Activity lifecycle
+    // ---------------------------------------------------------------------
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Only debug builds are inspectable (QA can verify document.visibilityState
+        // through chrome://inspect); release builds must not expose the bridge.
+        if (BuildConfig.DEBUG) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
+
+        Intent launchIntent = getIntent();
+        if (launchIntent != null && launchIntent.getBooleanExtra(EXTRA_EXIT, false)) {
+            // Stale exit intent: let the service do its cleanup and end the process.
+            finish();
+            KeepAliveService.requestExit(this);
+            return;
+        }
+
+        // Android 15 forces edge-to-edge for apps targeting 35. We opt in on older
+        // versions too and apply WindowInsets padding to the root view.
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        if (Build.VERSION.SDK_INT >= 29) {
+            getWindow().setStatusBarContrastEnforced(false);
+        }
+        setContentView(R.layout.activity_main);
+
+        // 1.1.4: hide only the status bar; the system navigation bar (gesture
+        // pill or three-button keys) stays visible over the dark root.
+        hideSystemBars();
+
+        topSafeAreaSettings = new TopSafeAreaSettings(this);
+        bottomSafeAreaSettings = new BottomSafeAreaSettings(this);
+        pulldownTriggerSettings = new PulldownTriggerSettings(this);
+        rootView = findViewById(R.id.root);
+        ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
+            // Status bar hidden; system navigation bar always shown (1.1.4).
+            // Top padding is ONLY the adjustable top safe area S (default auto
+            // = max(displayCutout.top, top rounded corner) in dp, capped 120).
+            // Left/right keep the cutout's safe area (landscape hole).
+            // Bottom padding = max(ime.bottom, bottom safe area px, cutout.bottom);
+            // the bottom safe area itself is at least the live nav bar height
+            // (auto = max(nav bar, bottom rounded corners, bottom cutout)).
+            Insets cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            Insets nav = insets.getInsets(WindowInsetsCompat.Type.navigationBars());
+            int navPx = nav.bottom;
+            if (navPx <= 0) {
+                // IME animation / moment of lost focus can report a 0 visible
+                // inset even though this app never hides the navigation bar.
+                navPx = insets.getInsetsIgnoringVisibility(
+                        WindowInsetsCompat.Type.navigationBars()).bottom;
+            }
+            int roundedBottomPx = readBottomRoundedCornerPx(insets);
+            float density = getResources().getDisplayMetrics().density;
+            insetLeftPx = cutout.left;
+            insetRightPx = cutout.right;
+            imeBottomPx = ime.bottom;
+            cutoutBottomPx = cutout.bottom;
+            navBarHeightPx = navPx;
+            navBarMinDp = Math.min(BottomSafeAreaSettings.MAX_DP,
+                    (int) Math.ceil(navPx / density));
+            int bottomNeedPx = Math.max(navPx,
+                    Math.max(roundedBottomPx, cutout.bottom));
+            recommendedBottomSafeDp = BottomSafeAreaSettings.clamp(
+                    (int) Math.ceil(bottomNeedPx / density));
+            currentBottomSafeDp = bottomSafeAreaSettings.getEffectiveDp(
+                    recommendedBottomSafeDp, navBarMinDp);
+            recommendedTopSafeDp = computeRecommendedTopSafeAreaDp(insets, cutout.top);
+            applyTopSafeArea(topSafeAreaSettings.getEffectiveDp(recommendedTopSafeDp));
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(rootView);
+
+        bindViews();
+        // Apply the persisted settings immediately (manual values and a default
+        // auto already work before the first WindowInsets callback arrives).
+        applyTopSafeArea(topSafeAreaSettings.getEffectiveDp(recommendedTopSafeDp));
+        applyBottomSafeArea(bottomSafeAreaSettings.getEffectiveDp(
+                recommendedBottomSafeDp, navBarMinDp));
+        if (pulldownContainer != null) {
+            pulldownContainer.setTriggerZoneHeightDp(pulldownTriggerSettings.getHeightDp());
+        }
+
+        createWebViewAndEngine();
+
+        if (launchIntent != null && launchIntent.getBooleanExtra(EXTRA_RELOAD, false)) {
+            // A fresh activity is already going to load the URL, which uses the
+            // newest scripts. Just clear the update notification.
+            NotificationHelper.cancelUpdateNotification(this);
+        }
+
+        boolean firstRun = engine != null && !engine.hasInstalledScripts();
+        if (firstRun) {
+            startFirstRunFetch();
+        } else {
+            loadGameUrl();
+        }
+
+        if (engine == null) {
+            rootView.post(() -> showMessage(getString(R.string.engine_init_failed),
+                    Snackbar.LENGTH_LONG));
+        }
+
+        if (launchIntent != null) {
+            if (launchIntent.getBooleanExtra(EXTRA_OPEN_SCRIPTS, false)) {
+                rootView.post(this::showScriptsDialog);
+            }
+            launchIntent.removeExtra(EXTRA_RELOAD);
+            launchIntent.removeExtra(EXTRA_OPEN_SCRIPTS);
+            launchIntent.removeExtra(EXTRA_EXIT);
+        }
+
+        // Ask for POST_NOTIFICATIONS once on Android 13+; the foreground service
+        // notification and the update notifications rely on it.
+        rootView.postDelayed(this::requestNotificationPermissionIfNeeded, 600L);
+    }
+
+    private void bindViews() {
+        pulldownContainer = findViewById(R.id.pulldown_container);
+        // The pulldown action panel sits behind the page; a tap on its blank
+        // background (not on a button) collapses it again.
+        View pulldownPanel = findViewById(R.id.pulldown_panel);
+        pulldownPanel.setOnClickListener(v -> collapsePulldown());
+        // Each action is clickable both on its 56dp round button and on its
+        // labelled item container, so tapping the label works as expected.
+        View.OnClickListener reloadClick = v -> onPulldownReloadClicked();
+        View.OnClickListener scriptsClick = v -> onPulldownScriptsClicked();
+        View.OnClickListener moreClick = v -> onPulldownMoreClicked();
+        findViewById(R.id.pulldown_item_reload).setOnClickListener(reloadClick);
+        findViewById(R.id.pulldown_reload).setOnClickListener(reloadClick);
+        findViewById(R.id.pulldown_item_scripts).setOnClickListener(scriptsClick);
+        findViewById(R.id.pulldown_scripts).setOnClickListener(scriptsClick);
+        findViewById(R.id.pulldown_item_more).setOnClickListener(moreClick);
+        findViewById(R.id.pulldown_more).setOnClickListener(moreClick);
+
+        webViewWarning = findViewById(R.id.webview_warning);
+        webContainer = findViewById(R.id.web_container);
+        loadingOverlay = findViewById(R.id.loading_overlay);
+        loadingProgress = findViewById(R.id.loading_progress);
+        loadingText = findViewById(R.id.loading_text);
+        loadingDetail = findViewById(R.id.loading_detail);
+        loadingActions = findViewById(R.id.loading_actions);
+        retryFetchButton = findViewById(R.id.retry_fetch);
+        enterAnywayButton = findViewById(R.id.enter_anyway);
+        errorOverlay = findViewById(R.id.error_overlay);
+        errorTitleView = findViewById(R.id.error_title);
+        errorDetailView = findViewById(R.id.error_detail);
+        errorRetryButton = findViewById(R.id.error_retry);
+
+        retryFetchButton.setOnClickListener(v -> startFirstRunFetch());
+        enterAnywayButton.setOnClickListener(v -> enterAnyway());
+        errorRetryButton.setOnClickListener(v -> {
+            if (errorRetryAction != null) {
+                errorRetryAction.run();
+            }
+        });
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                handleBackPressed();
+            }
+        });
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        // Started while the activity is visible, so Android 12+ foreground-service
+        // start restrictions are satisfied. Re-delivering the start intent also
+        // refreshes the notification after notification permission is granted.
+        KeepAliveService.start(this);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        App.from(this).setResumedActivity(this);
+        // Returning from a dialog, permission prompt or another app can bring the
+        // system bars back; restore the immersive game area.
+        hideSystemBars();
+        maybeCheckUpdatesOnForeground();
+    }
+
+    /**
+     * Hides only the status bar; the system navigation bar (gesture pill or
+     * three-button keys) is deliberately kept visible at all times since
+     * 1.1.4. Both bars use light icons because the window sits on the app's
+     * dark #0B1730 background. Edge swipes can transiently reveal the status
+     * bar; the navigation bar keeps handling Back / Home / Recents. The IME is
+     * never hidden here.
+     */
+    private void hideSystemBars() {
+        Window window = getWindow();
+        if (window == null) {
+            return;
+        }
+        WindowInsetsControllerCompat controller =
+                WindowCompat.getInsetsController(window, window.getDecorView());
+        if (controller == null) {
+            return;
+        }
+        controller.setSystemBarsBehavior(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        controller.hide(WindowInsetsCompat.Type.statusBars());
+        controller.show(WindowInsetsCompat.Type.navigationBars());
+        controller.setAppearanceLightStatusBars(false);
+        controller.setAppearanceLightNavigationBars(false);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Navigation mode changes: re-assert the status-bar-hidden and
+        // navigation-bar-shown state.
+        hideSystemBars();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            // Dialogs (JS alert/confirm/prompt, script manager, permission, ...)
+            // and app switches make this window lose focus and the status bar may
+            // re-appear. Re-assert the status-bar-hidden / navigation-bar-shown
+            // state and light-icon appearance when focus returns.
+            hideSystemBars();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        App.from(this).clearResumedActivity(this);
+        super.onPause();
+        // IMPORTANT: do NOT call webView.onPause(), webView.pauseTimers(), finish(),
+        // or stop the foreground service here. Home / app switching / screen off
+        // must leave the page (and its timers) alive. KeepAliveWebView additionally
+        // pins window visibility to VISIBLE while keepVisible is true.
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent == null) {
+            return;
+        }
+        if (intent.getBooleanExtra(EXTRA_EXIT, false)) {
+            performExplicitExit();
+            return;
+        }
+        if (intent.getBooleanExtra(EXTRA_RELOAD, false)) {
+            NotificationHelper.cancelUpdateNotification(this);
+            reloadGame();
+        }
+        if (intent.getBooleanExtra(EXTRA_OPEN_SCRIPTS, false)) {
+            showScriptsDialog();
+        }
+        // Consume the extras so a later re-delivery of the same intent does not
+        // reload/open dialogs a second time.
+        intent.removeExtra(EXTRA_RELOAD);
+        intent.removeExtra(EXTRA_OPEN_SCRIPTS);
+        intent.removeExtra(EXTRA_EXIT);
+    }
+
+    @Override
+    protected void onDestroy() {
+        activityDestroying = true;
+        App.from(this).clearResumedActivity(this);
+        if (rootView != null) {
+            rootView.removeCallbacks(rebuildRunnable);
+        }
+        if (topSafeSheet != null) {
+            topSafeSheet.dismiss();
+            topSafeSheet = null;
+        }
+        if (bottomSafeSheet != null) {
+            bottomSafeSheet.dismiss();
+            bottomSafeSheet = null;
+        }
+        if (pulldownTriggerSheet != null) {
+            pulldownTriggerSheet.dismiss();
+            pulldownTriggerSheet = null;
+        }
+        if (scriptDialog != null) {
+            try {
+                scriptDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            scriptDialog = null;
+        }
+        if (webView != null || engine != null) {
+            // The activity-scoped page must not keep running after its activity is
+            // gone (for example a system dark-mode recreation, "don't keep
+            // activities", or memory reclaim while the service stays alive). Clean
+            // up the old WebView/engine so App.engine never points at a stale page.
+            // This is NOT an app exit: the foreground service, wake locks and
+            // process are deliberately left running. The next activity creates a
+            // fresh WebView + engine. Rotation never reaches onDestroy because of
+            // configChanges.
+            destroyWebViewAndEngine();
+        }
+        // IMPORTANT: never stop KeepAliveService, release its wake locks, call
+        // webView.onPause()/pauseTimers() or kill the process from onDestroy.
+        // Explicit exits go through KeepAliveService.exitNow().
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_POST_NOTIFICATIONS) {
+            return;
+        }
+        boolean granted = grantResults != null && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        Toast.makeText(this,
+                granted ? R.string.notification_permission_granted
+                        : R.string.notification_permission_denied,
+                Toast.LENGTH_LONG).show();
+        if (granted) {
+            // Notifications posted before the permission was granted are dropped;
+            // startForeground again so the ongoing notification is re-posted.
+            KeepAliveService.start(this);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // WebView / UserscriptEngine setup and recovery
+    // ---------------------------------------------------------------------
+
+    private void createWebViewAndEngine() {
+        KeepAliveWebView view = new KeepAliveWebView(this);
+        view.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TypedValue background = new TypedValue();
+        if (getTheme().resolveAttribute(
+                com.google.android.material.R.attr.colorSurface, background, true)) {
+            view.setBackgroundColor(background.data);
+        } else {
+            view.setBackgroundColor(Color.TRANSPARENT);
+        }
+        configureWebView(view);
+        // Runtime-owned tiny bridge for the at-top scroll probe. Registered
+        // before any loadUrl; the engine separately registers __mwiShellHost.
+        view.addJavascriptInterface(runtimeJsBridge, JS_BRIDGE_NAME);
+        webContainer.addView(view, 0);
+        webView = view;
+        view.setKeepVisible(true);
+        documentStartSupported = true;
+
+        try {
+            engine = new UserscriptEngine(getApplicationContext(), view);
+            // install() must run before the first loadUrl: it registers the
+            // @JavascriptInterface bridge and the document-start bootstrap.
+            documentStartSupported = engine.install();
+        } catch (Throwable t) {
+            Log.e(TAG, "UserscriptEngine initialization failed", t);
+            documentStartSupported = false;
+            if (engine != null) {
+                try {
+                    engine.shutdown();
+                } catch (Throwable ignored) {
+                }
+            }
+            engine = null;
+        }
+        App.from(this).setEngine(engine);
+
+        if (engine != null && !documentStartSupported) {
+            webViewWarning.setVisibility(View.VISIBLE);
+            rootView.post(this::showWebViewUpgradeDialog);
+        } else {
+            webViewWarning.setVisibility(View.GONE);
+        }
+    }
+
+    private void configureWebView(KeepAliveWebView view) {
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        // Popups: window.open / target=_blank is routed in onCreateWindow.
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        // Security: no file/content access, no mixed content, no universal file access.
+        applyWebSecuritySettings(settings);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setDefaultTextEncodingName("utf-8");
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+
+        view.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        view.setWebViewClient(new MwiWebViewClient());
+        view.setWebChromeClient(new MwiChromeClient());
+    }
+
+    /** Security settings shared by the main WebView and transient popup WebViews. */
+    private static void applyWebSecuritySettings(WebSettings settings) {
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+    }
+
+    /** Tear down the current WebView + engine (before a rebuild or activity teardown). */
+    private void destroyWebViewAndEngine() {
+        if (pulldownContainer != null) {
+            pulldownContainer.setAtTop(false);
+        }
+        UserscriptEngine oldEngine = engine;
+        engine = null;
+        App app = App.from(this);
+        if (app.getEngine() == oldEngine) {
+            app.setEngine(null);
+        }
+        if (oldEngine != null) {
+            try {
+                // Clears bridge command state and removes the JS interface from
+                // the old WebView; no static state is shared with the new engine.
+                oldEngine.shutdown();
+            } catch (Throwable t) {
+                Log.w(TAG, "engine.shutdown failed", t);
+            }
+        }
+        KeepAliveWebView oldView = webView;
+        webView = null;
+        if (oldView != null) {
+            oldView.setKeepVisible(false);
+            try {
+                ViewParent parent = oldView.getParent();
+                if (parent instanceof ViewGroup) {
+                    ((ViewGroup) parent).removeView(oldView);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Unable to remove old WebView", t);
+            }
+            try {
+                oldView.setWebChromeClient(null);
+            } catch (Throwable ignored) {
+            }
+            try {
+                oldView.setWebViewClient(new WebViewClient());
+            } catch (Throwable ignored) {
+            }
+            try {
+                oldView.destroy();
+            } catch (Throwable t) {
+                Log.w(TAG, "Unable to destroy old WebView", t);
+            }
+        }
+    }
+
+    /**
+     * Rebuilds the WebView and the engine after the renderer process was lost,
+     * then loads the game URL again. The crashed WebView is removed and destroyed
+     * so the old page cannot keep running in the background.
+     */
+    private void rebuildWebViewAndLoad() {
+        if (rootView != null) {
+            rootView.removeCallbacks(rebuildRunnable);
+        }
+        if (!isAlive()) {
+            return;
+        }
+        Log.i(TAG, "Rebuilding WebView and UserscriptEngine");
+        dismissScriptDialogQuietly();
+        destroyWebViewAndEngine();
+        createWebViewAndEngine();
+        rendererLost = false;
+        loadGameUrl();
+    }
+
+    private void handleRendererGone(boolean didCrash) {
+        Log.e(TAG, "Renderer process gone (didCrash=" + didCrash + "); scheduling rebuild");
+        rendererLost = true;
+        errorTitleView.setText(R.string.renderer_crashed_title);
+        errorDetailView.setText(R.string.renderer_crashed_detail);
+        errorRetryAction = this::rebuildWebViewAndLoad;
+        setUiMode(UiMode.PAGE_ERROR);
+        if (rootView != null) {
+            rootView.removeCallbacks(rebuildRunnable);
+            // Briefly show the error layer (with "重试") before auto-recovering.
+            rootView.postDelayed(rebuildRunnable, RENDERER_REBUILD_DELAY_MS);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Loading / reload / first-run flow
+    // ---------------------------------------------------------------------
+
+    private void loadGameUrl() {
+        if (webView == null) {
+            return;
+        }
+        setUiMode(UiMode.PAGE_LOADING);
+        webView.loadUrl(GAME_URL);
+    }
+
+    /**
+     * Reload the game (user pressed reload, tapped the update notification, or
+     * chose "重新载入" in the script manager). We never auto-reload after a
+     * script update; the user explicitly triggers this.
+     */
+    private void reloadGame() {
+        // Any explicit reload also collapses a revealed action area.
+        collapsePulldown();
+        NotificationHelper.cancelUpdateNotification(this);
+        if (rendererLost || webView == null) {
+            rebuildWebViewAndLoad();
+            return;
+        }
+        if (firstRunFetchInProgress || uiMode == UiMode.FIRST_FETCH_LOADING) {
+            // The first-run flow will load the page when the fetch finishes.
+            return;
+        }
+        setUiMode(UiMode.PAGE_LOADING);
+        String current = webView.getUrl();
+        if (current == null || current.isEmpty() || current.startsWith("about:")) {
+            webView.loadUrl(GAME_URL);
+        } else {
+            webView.reload();
+        }
+    }
+
+    private void startFirstRunFetch() {
+        if (firstRunFetchInProgress) {
+            return;
+        }
+        if (engine == null) {
+            setUiMode(UiMode.FIRST_FETCH_FAILED);
+            loadingDetail.setText(getString(R.string.engine_init_failed));
+            return;
+        }
+        firstRunFetchInProgress = true;
+        setUiMode(UiMode.FIRST_FETCH_LOADING);
+        App app = App.from(this);
+        boolean started = app.checkForScriptUpdates(result -> {
+            if (!isAlive()) {
+                return;
+            }
+            firstRunFetchInProgress = false;
+            if (result == null) {
+                showFirstRunFailure(null);
+                return;
+            }
+            boolean hasInstalled = engine != null && engine.hasInstalledScripts();
+            if (hasInstalled) {
+                loadGameUrl();
+                int errors = count(result.errors);
+                if (errors > 0) {
+                    showMessageWithAction(
+                            getString(R.string.scripts_check_errors, errors),
+                            Snackbar.LENGTH_LONG,
+                            getString(R.string.view_scripts),
+                            v -> showScriptsDialog());
+                }
+            } else {
+                String detail = null;
+                if (result.errors != null && !result.errors.isEmpty()) {
+                    detail = result.errors.get(0);
+                }
+                showFirstRunFailure(detail);
+            }
+        });
+        if (!started && !app.isCheckInFlight()) {
+            // Failed to even start the refresh (engine unavailable).
+            showFirstRunFailure(null);
+        }
+    }
+
+    private void showFirstRunFailure(String detail) {
+        firstRunFetchInProgress = false;
+        setUiMode(UiMode.FIRST_FETCH_FAILED);
+        StringBuilder text = new StringBuilder(getString(R.string.first_run_failed_detail));
+        if (!TextUtils.isEmpty(detail)) {
+            if (detail.length() > 400) {
+                detail = detail.substring(0, 400) + "…";
+            }
+            text.append("\n\n").append(getString(R.string.first_run_error_detail, detail));
+        }
+        loadingDetail.setText(text.toString());
+    }
+
+    private void enterAnyway() {
+        if (uiMode != UiMode.FIRST_FETCH_FAILED) {
+            return;
+        }
+        // With zero scripts the game page must still load normally.
+        loadGameUrl();
+    }
+
+    private void setUiMode(UiMode mode) {
+        uiMode = mode;
+        boolean loadingVisible = mode == UiMode.FIRST_FETCH_LOADING
+                || mode == UiMode.FIRST_FETCH_FAILED
+                || mode == UiMode.PAGE_LOADING;
+        loadingOverlay.setVisibility(loadingVisible ? View.VISIBLE : View.GONE);
+        errorOverlay.setVisibility(mode == UiMode.PAGE_ERROR ? View.VISIBLE : View.GONE);
+
+        switch (mode) {
+            case FIRST_FETCH_LOADING:
+                loadingProgress.setVisibility(View.VISIBLE);
+                loadingText.setText(R.string.first_run_loading);
+                loadingDetail.setVisibility(View.GONE);
+                loadingActions.setVisibility(View.GONE);
+                break;
+            case FIRST_FETCH_FAILED:
+                loadingProgress.setVisibility(View.GONE);
+                loadingText.setText(R.string.first_run_failed_title);
+                loadingDetail.setVisibility(View.VISIBLE);
+                loadingActions.setVisibility(View.VISIBLE);
+                break;
+            case PAGE_LOADING:
+                loadingProgress.setVisibility(View.VISIBLE);
+                loadingText.setText(R.string.page_loading);
+                loadingDetail.setVisibility(View.GONE);
+                loadingActions.setVisibility(View.GONE);
+                break;
+            case PAGE_READY:
+            case PAGE_ERROR:
+            default:
+                break;
+        }
+    }
+
+    private void showPageError(int titleRes, String detail) {
+        // Error layers cover the page: never allow a pulldown there.
+        if (pulldownContainer != null) {
+            pulldownContainer.setAtTop(false);
+        }
+        errorTitleView.setText(titleRes);
+        errorDetailView.setText(detail);
+        errorRetryAction = this::reloadAfterError;
+        setUiMode(UiMode.PAGE_ERROR);
+    }
+
+    private void reloadAfterError() {
+        if (rendererLost) {
+            rebuildWebViewAndLoad();
+        } else {
+            reloadGame();
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // WebViewClient / WebChromeClient
+    // ---------------------------------------------------------------------
+
+    private static boolean isGameHost(String host) {
+        if (host == null) {
+            return false;
+        }
+        String normalized = host.toLowerCase(Locale.ROOT);
+        return normalized.equals("milkywayidle.com")
+                || normalized.endsWith(".milkywayidle.com")
+                || normalized.equals("milkywayidlecn.com")
+                || normalized.endsWith(".milkywayidlecn.com");
+    }
+
+    private void openExternally(Uri uri) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.w(TAG, "No activity can open external URL: " + uri, e);
+            Toast.makeText(this, R.string.no_app_for_link, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private final class MwiWebViewClient extends WebViewClient {
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            super.onPageStarted(view, url, favicon);
+            if (view != webView) {
+                return;
+            }
+            // New document: the old scroll position no longer applies. Keep the
+            // pulldown disabled until the probe reports the new page's state.
+            if (pulldownContainer != null) {
+                pulldownContainer.setAtTop(false);
+            }
+            if (!documentStartSupported && engine != null) {
+                try {
+                    // Old Android System WebView: inject on every top-frame start
+                    // instead of using addDocumentStartJavaScript.
+                    engine.injectFallback();
+                } catch (Throwable t) {
+                    Log.e(TAG, "injectFallback failed", t);
+                }
+            }
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            super.onPageFinished(view, url);
+            if (view != webView) {
+                return;
+            }
+            if (uiMode == UiMode.PAGE_LOADING) {
+                setUiMode(UiMode.PAGE_READY);
+            }
+            // Never hide a PAGE_ERROR overlay here: onReceivedError may be
+            // followed by onPageFinished for WebView's built-in error page.
+            installAtTopProbe(view);
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            if (view != webView || request == null || request.getUrl() == null) {
+                return false;
+            }
+            Uri uri = request.getUrl();
+            String scheme = uri.getScheme();
+            if (scheme != null) {
+                scheme = scheme.toLowerCase(Locale.ROOT);
+            }
+            if ("http".equals(scheme) || "https".equals(scheme)) {
+                if (!request.isForMainFrame()) {
+                    // Do not send iframe/sub-resource navigations to the browser.
+                    return false;
+                }
+                if (isGameHost(uri.getHost())) {
+                    return false; // stay inside the WebView
+                }
+                openExternally(uri);
+                return true;
+            }
+            if ("about".equals(scheme) || "blob".equals(scheme)
+                    || "data".equals(scheme) || "javascript".equals(scheme)) {
+                return false;
+            }
+            if (request.isForMainFrame()) {
+                openExternally(uri);
+            }
+            return true;
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request,
+                                    WebResourceError error) {
+            if (view != webView || request == null || !request.isForMainFrame()) {
+                return;
+            }
+            Uri uri = request.getUrl();
+            if (uri == null) {
+                return;
+            }
+            String scheme = uri.getScheme();
+            if (!"http".equals(scheme) && !"https".equals(scheme)) {
+                return;
+            }
+            CharSequence descriptionChars = error == null ? null : error.getDescription();
+            String description = descriptionChars == null ? "" : descriptionChars.toString();
+            if (description.contains("ERR_ABORTED")) {
+                Log.w(TAG, "Ignoring aborted main-frame load");
+                return;
+            }
+            int code = error == null ? 0 : error.getErrorCode();
+            showPageError(R.string.page_error_title,
+                    getString(R.string.page_error_detail, description, code));
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                        WebResourceResponse errorResponse) {
+            if (view != webView || request == null || !request.isForMainFrame()) {
+                return;
+            }
+            int status = errorResponse == null ? 0 : errorResponse.getStatusCode();
+            if (status >= 400) {
+                showPageError(R.string.page_error_title,
+                        getString(R.string.http_error_detail, status));
+            }
+        }
+
+        @Override
+        public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            // Never call handler.proceed(): cancel the insecure connection.
+            handler.cancel();
+            if (view == webView) {
+                showPageError(R.string.ssl_error_title, getString(R.string.ssl_error_detail));
+            }
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            boolean didCrash = detail != null && detail.didCrash();
+            Log.e(TAG, "onRenderProcessGone didCrash=" + didCrash);
+            if (view != webView) {
+                if (view != null) {
+                    try {
+                        view.destroy();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                return true;
+            }
+            handleRendererGone(didCrash);
+            return true;
+        }
+    }
+
+    private final class MwiChromeClient extends WebChromeClient {
+
+        @Override
+        public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture,
+                                      Message resultMsg) {
+            if (view != webView || resultMsg == null) {
+                return false;
+            }
+            // Popups (window.open / target=_blank) are created off-screen and
+            // their URL is routed to the main WebView (same-site) or the system
+            // browser (external).
+            final WebView popup = new WebView(MainActivity.this);
+            popup.setAlpha(0f);
+            webContainer.addView(popup, new FrameLayout.LayoutParams(1, 1));
+            WebSettings popupSettings = popup.getSettings();
+            popupSettings.setJavaScriptEnabled(true);
+            popupSettings.setDomStorageEnabled(true);
+            popupSettings.setSupportMultipleWindows(false);
+            // Apply the same file/content/mixed-content restrictions as the main view.
+            applyWebSecuritySettings(popupSettings);
+            popup.setWebViewClient(new WebViewClient() {
+                private boolean routed;
+
+                private void route(Uri uri) {
+                    if (routed || uri == null) {
+                        return;
+                    }
+                    routed = true;
+                    routePopupUrl(uri);
+                    popup.post(() -> removeAndDestroyPopup(popup));
+                }
+
+                @Override
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
+                    if (request != null) {
+                        route(request.getUrl());
+                    }
+                    return true;
+                }
+
+                @Override
+                public void onPageStarted(WebView v, String url, Bitmap favicon) {
+                    if (url == null || "about:blank".equals(url)) {
+                        return;
+                    }
+                    route(Uri.parse(url));
+                }
+            });
+            WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+            transport.setWebView(popup);
+            resultMsg.sendToTarget();
+            return true;
+        }
+
+        @Override
+        public void onCloseWindow(WebView window) {
+            if (window != null && window != webView) {
+                removeAndDestroyPopup(window);
+            }
+        }
+
+        private void removeAndDestroyPopup(WebView popup) {
+            if (popup == null) {
+                return;
+            }
+            try {
+                ViewParent parent = popup.getParent();
+                if (parent instanceof ViewGroup) {
+                    ((ViewGroup) parent).removeView(popup);
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                popup.destroy();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private void routePopupUrl(Uri uri) {
+            String scheme = uri.getScheme();
+            if (scheme != null) {
+                scheme = scheme.toLowerCase(Locale.ROOT);
+            }
+            if (("http".equals(scheme) || "https".equals(scheme))
+                    && isGameHost(uri.getHost())) {
+                if (webView != null) {
+                    webView.loadUrl(uri.toString());
+                }
+                return;
+            }
+            if ("about".equals(scheme) || "blob".equals(scheme)
+                    || "data".equals(scheme) || "javascript".equals(scheme)) {
+                return;
+            }
+            openExternally(uri);
+        }
+
+        @Override
+        public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+            if (!isAlive()) {
+                result.confirm();
+                return true;
+            }
+            String text = message == null ? "" : message;
+            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(MainActivity.this)
+                    .setTitle(R.string.js_dialog_title)
+                    .setMessage(text)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm())
+                    .setOnCancelListener(dialog -> result.confirm());
+            AlertDialog dialog = builder.create();
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.show();
+            return true;
+        }
+
+        @Override
+        public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+            if (!isAlive()) {
+                result.cancel();
+                return true;
+            }
+            String text = message == null ? "" : message;
+            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(MainActivity.this)
+                    .setTitle(R.string.js_dialog_title)
+                    .setMessage(text)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm())
+                    .setNegativeButton(android.R.string.cancel, (dialog, which) -> result.cancel())
+                    .setOnCancelListener(dialog -> result.cancel());
+            AlertDialog dialog = builder.create();
+            dialog.setCanceledOnTouchOutside(false);
+            dialog.show();
+            return true;
+        }
+
+        @Override
+        public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
+                                  JsPromptResult result) {
+            if (!isAlive()) {
+                result.cancel();
+                return true;
+            }
+            View promptView = LayoutInflater.from(MainActivity.this)
+                    .inflate(R.layout.dialog_js_prompt, null);
+            TextView promptMessage = promptView.findViewById(R.id.prompt_message);
+            if (TextUtils.isEmpty(message)) {
+                promptMessage.setVisibility(View.GONE);
+            } else {
+                promptMessage.setVisibility(View.VISIBLE);
+                promptMessage.setText(message);
+            }
+            final TextInputEditText input = promptView.findViewById(R.id.prompt_input);
+            input.setText(defaultValue == null ? "" : defaultValue);
+            input.setSelection(input.getText() == null ? 0 : input.getText().length());
+
+            MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(MainActivity.this)
+                    .setTitle(R.string.js_prompt_title)
+                    .setView(promptView)
+                    .setPositiveButton(android.R.string.ok,
+                            (dialog, which) -> result.confirm(input.getText().toString()))
+                    .setNegativeButton(android.R.string.cancel,
+                            (dialog, which) -> result.cancel())
+                    .setOnCancelListener(dialog -> result.cancel());
+            AlertDialog dialog = builder.create();
+            dialog.setCanceledOnTouchOutside(false);
+            dialog.setOnShowListener(d -> {
+                input.requestFocus();
+                Window dialogWindow = dialog.getWindow();
+                if (dialogWindow != null) {
+                    dialogWindow.setSoftInputMode(
+                            WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                }
+            });
+            dialog.show();
+            return true;
+        }
+
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+            if (consoleMessage == null) {
+                return true;
+            }
+            String message = consoleMessage.message();
+            String line = consoleMessage.sourceId() + ":" + consoleMessage.lineNumber();
+            if (consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                Log.e(TAG, "[console] " + message + " (" + line + ")");
+            } else {
+                Log.d(TAG, "[console] " + message + " (" + line + ")");
+            }
+            return true;
+        }
+
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            // The game does not need camera/microphone/etc.
+            if (request != null) {
+                request.deny();
+            }
+        }
+
+        @Override
+        public void onGeolocationPermissionsShowPrompt(
+                String origin, GeolocationPermissions.Callback callback) {
+            if (callback != null) {
+                callback.invoke(origin, false, false);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Pulldown action area and the "更多" menu
+    // ---------------------------------------------------------------------
+
+    private void installAtTopProbe(WebView view) {
+        try {
+            view.evaluateJavascript(AT_TOP_PROBE_JS, null);
+        } catch (Throwable t) {
+            Log.w(TAG, "at-top probe injection failed", t);
+        }
+    }
+
+    private void collapsePulldown() {
+        if (pulldownContainer != null) {
+            pulldownContainer.collapse();
+        }
+    }
+
+    private void onPulldownReloadClicked() {
+        collapsePulldown();
+        reloadGame();
+    }
+
+    private void onPulldownScriptsClicked() {
+        collapsePulldown();
+        showScriptsDialog();
+    }
+
+    private void onPulldownMoreClicked() {
+        // The same three actions live only in the pull-down action area now;
+        // "更多" opens the eight-item menu anchored to its round button.
+        View anchor = findViewById(R.id.pulldown_more);
+        if (anchor == null) {
+            return;
+        }
+        PopupMenu popup = new PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.menu_main, popup.getMenu());
+        popup.setOnMenuItemClickListener(this::onMoreMenuItemClick);
+        popup.show();
+    }
+
+    /**
+     * Shared handler for the eight "更多" menu items: 检查脚本更新 / 脚本菜单 /
+     * 保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 / 退出游戏 /
+     * 关于. Selecting any action collapses the action area first (点击动作执行并收起).
+     */
+    private boolean onMoreMenuItemClick(MenuItem item) {
+        int id = item.getItemId();
+        if (id == R.id.action_check_updates) {
+            collapsePulldown();
+            checkUpdatesManually();
+            return true;
+        }
+        if (id == R.id.action_script_menu) {
+            collapsePulldown();
+            showScriptMenuDialog();
+            return true;
+        }
+        if (id == R.id.action_keepalive) {
+            collapsePulldown();
+            showKeepAliveDialog();
+            return true;
+        }
+        if (id == R.id.action_top_safe_area) {
+            collapsePulldown();
+            showTopSafeAreaSheet();
+            return true;
+        }
+        if (id == R.id.action_bottom_safe_area) {
+            collapsePulldown();
+            showBottomSafeAreaSheet();
+            return true;
+        }
+        if (id == R.id.action_pulldown_trigger) {
+            collapsePulldown();
+            showPulldownTriggerSheet();
+            return true;
+        }
+        if (id == R.id.action_exit) {
+            collapsePulldown();
+            showExitConfirmDialog();
+            return true;
+        }
+        if (id == R.id.action_about) {
+            collapsePulldown();
+            showAboutDialog();
+            return true;
+        }
+        return false;
+    }
+
+    private void handleBackPressed() {
+        if (pulldownContainer != null && pulldownContainer.isExpanded()) {
+            // While the pulldown action area is open, Back only collapses it;
+            // it must never count towards the double-back explicit exit. The
+            // next Back press starts fresh.
+            pulldownContainer.collapse();
+            lastBackPressedAt = 0;
+            return;
+        }
+        if (scriptDialog != null && scriptDialog.isShowing()) {
+            scriptDialog.dismiss();
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (lastBackPressedAt > 0
+                && now - lastBackPressedAt <= DOUBLE_BACK_EXIT_INTERVAL_MS) {
+            lastBackPressedAt = 0;
+            performExplicitExit();
+            return;
+        }
+        lastBackPressedAt = now;
+        showMessage(getString(R.string.back_press_exit_hint), Snackbar.LENGTH_SHORT);
+    }
+
+    /**
+     * User explicitly asked to quit (double back, menu exit, stale exit intent).
+     * Turn off page-visibility pinning and let the keepalive service do the
+     * actual teardown (stop foreground, release locks, cancel notifications,
+     * kill the process).
+     */
+    private void performExplicitExit() {
+        if (webView != null) {
+            webView.setKeepVisible(false);
+        }
+        KeepAliveService.requestExit(this);
+    }
+
+    private void showExitConfirmDialog() {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.exit_confirm_title)
+                .setMessage(R.string.exit_confirm_message)
+                .setPositiveButton(R.string.exit_confirm_positive,
+                        (dialog, which) -> performExplicitExit())
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------------
+    // Script update results
+    // ---------------------------------------------------------------------
+
+    private static int count(List<String> list) {
+        return list == null ? 0 : list.size();
+    }
+
+    private void maybeCheckUpdatesOnForeground() {
+        if (engine == null || rendererLost || firstRunFetchInProgress) {
+            return;
+        }
+        if (uiMode == UiMode.FIRST_FETCH_LOADING || uiMode == UiMode.FIRST_FETCH_FAILED) {
+            return;
+        }
+        App app = App.from(this);
+        if (app.isCheckInFlight() || !app.isForegroundCheckDue()) {
+            return;
+        }
+        // Startup / onResume check, throttled by App to 10 minutes. Updates never
+        // reload the WebView automatically: the result only notifies the user.
+        app.checkForScriptUpdates(result -> onScriptRefreshResult(result, false));
+    }
+
+    /** Called by the periodic service check while the activity is resumed. */
+    void onBackgroundRefreshResult(RefreshResult result) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            if (rootView != null) {
+                rootView.post(() -> onBackgroundRefreshResult(result));
+            }
+            return;
+        }
+        if (!isAlive()) {
+            return;
+        }
+        onScriptRefreshResult(result, false);
+    }
+
+    /**
+     * Common result handler for the periodic, startup, manual and script-manager
+     * checks. App already shows the system notification for `updated`.
+     */
+    private void onScriptRefreshResult(RefreshResult result, boolean manual) {
+        if (!isAlive()) {
+            return;
+        }
+        boolean dialogOpen = scriptDialog != null && scriptDialog.isShowing();
+        if (result == null) {
+            if (dialogOpen) {
+                if (scriptStatusView != null) {
+                    scriptStatusView.setText(R.string.scripts_check_incomplete);
+                }
+            } else if (manual) {
+                showMessage(getString(R.string.scripts_check_incomplete), Snackbar.LENGTH_LONG);
+            }
+            return;
+        }
+        int updated = count(result.updated);
+        int installed = count(result.installed);
+        int errors = count(result.errors);
+        if (dialogOpen) {
+            renderScriptDialog();
+            if (scriptStatusView != null) {
+                scriptStatusView.setText(buildRefreshResultStatus(updated, installed, errors));
+            }
+            return;
+        }
+        if (updated + installed > 0) {
+            String message = buildRefreshResultStatus(updated, installed, errors);
+            showMessageWithAction(message, Snackbar.LENGTH_LONG,
+                    getString(R.string.action_reload), v -> reloadGame());
+        } else if (errors > 0) {
+            showMessageWithAction(getString(R.string.scripts_check_errors, errors),
+                    Snackbar.LENGTH_LONG,
+                    getString(R.string.view_scripts), v -> showScriptsDialog());
+        } else if (manual) {
+            showMessage(getString(R.string.scripts_status_up_to_date), Snackbar.LENGTH_SHORT);
+        }
+    }
+
+    private String buildRefreshResultStatus(int updated, int installed, int errors) {
+        if (updated + installed == 0) {
+            return errors > 0
+                    ? getString(R.string.scripts_check_errors, errors)
+                    : getString(R.string.scripts_status_up_to_date);
+        }
+        if (errors > 0) {
+            return getString(R.string.scripts_status_mixed, updated, installed, errors);
+        }
+        return getString(R.string.scripts_status_updates_found, updated, installed);
+    }
+
+    private void checkUpdatesManually() {
+        if (engine == null) {
+            showMessage(getString(R.string.engine_init_failed), Snackbar.LENGTH_LONG);
+            return;
+        }
+        if (firstRunFetchInProgress || uiMode == UiMode.FIRST_FETCH_LOADING) {
+            showMessage(getString(R.string.first_run_still_loading), Snackbar.LENGTH_SHORT);
+            return;
+        }
+        Toast.makeText(this, R.string.checking_updates, Toast.LENGTH_SHORT).show();
+        App app = App.from(this);
+        boolean started = app.checkForScriptUpdates(result -> onScriptRefreshResult(result, true));
+        if (!started && !app.isCheckInFlight()) {
+            showMessage(getString(R.string.scripts_check_failed_to_start), Snackbar.LENGTH_LONG);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Script manager dialog
+    // ---------------------------------------------------------------------
+
+    private void showScriptsDialog() {
+        if (engine == null) {
+            showMessage(getString(R.string.engine_init_failed), Snackbar.LENGTH_LONG);
+            return;
+        }
+        if (scriptDialog != null && scriptDialog.isShowing()) {
+            renderScriptDialog();
+            return;
+        }
+        View content = getLayoutInflater().inflate(R.layout.dialog_scripts, null);
+        scriptRowsContainer = content.findViewById(R.id.scripts_container);
+        scriptSummaryView = content.findViewById(R.id.scripts_summary);
+        scriptStatusView = content.findViewById(R.id.scripts_status);
+        scriptsChangedPendingReload = false;
+
+        // A custom dialog (not MaterialAlertDialog): AlertDialogLayout caps the
+        // whole custom panel when space runs out (small screens / large font
+        // scales / navigation bars), which used to clip the fixed-height list
+        // viewport so the last rows could never be scrolled into view. Here the
+        // window height is bounded explicitly and the NestedScrollView uses
+        // 0dp + weight=1, so the list gets exactly the space left between the
+        // header/status above and the pinned action row below.
+        final Dialog dialog = new Dialog(this, R.style.Theme_MwiShell_Dialog);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(content);
+        dialog.setCanceledOnTouchOutside(true);
+        scriptDialog = dialog;
+
+        // Three equal-width, equal-gap action buttons (no ButtonBarLayout).
+        content.findViewById(R.id.scripts_btn_reload).setOnClickListener(v -> {
+            // Reload applies all pending enable/disable changes.
+            scriptsChangedPendingReload = false;
+            dialog.dismiss();
+            reloadGame();
+        });
+        content.findViewById(R.id.scripts_btn_close).setOnClickListener(v -> dialog.dismiss());
+        content.findViewById(R.id.scripts_btn_check_update)
+                .setOnClickListener(v -> checkUpdatesFromScriptDialog());
+
+        dialog.setOnShowListener(d -> {
+            Window window = dialog.getWindow();
+            if (window != null) {
+                DisplayMetrics metrics = getResources().getDisplayMetrics();
+                int screenW = metrics.widthPixels;
+                int screenH = metrics.heightPixels;
+                // Keep the dialog and its pinned buttons above the always
+                // visible system navigation bar.
+                int usableH = Math.max(dp(320), screenH - Math.max(navBarHeightPx, 0));
+                int dialogW = Math.min(screenW - dp(24), dp(600));
+                int dialogH = Math.min(usableH - dp(16), (int) (usableH * 0.86f));
+                WindowManager.LayoutParams lp = window.getAttributes();
+                lp.width = Math.max(dp(240), dialogW);
+                lp.height = Math.max(dp(320), dialogH);
+                lp.gravity = Gravity.CENTER;
+                window.setAttributes(lp);
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            }
+            renderScriptDialog();
+            if (scriptStatusView != null && App.from(this).isCheckInFlight()) {
+                scriptStatusView.setText(R.string.scripts_checking);
+            }
+        });
+
+        dialog.setOnDismissListener(d -> {
+            boolean showReloadHint = scriptsChangedPendingReload;
+            scriptsChangedPendingReload = false;
+            scriptDialog = null;
+            scriptRowsContainer = null;
+            scriptSummaryView = null;
+            scriptStatusView = null;
+            if (showReloadHint && isAlive()) {
+                showMessageWithAction(getString(R.string.scripts_reload_after_toggle),
+                        Snackbar.LENGTH_LONG,
+                        getString(R.string.action_reload), v -> reloadGame());
+            }
+        });
+
+        dialog.show();
+    }
+
+    private void checkUpdatesFromScriptDialog() {
+        if (engine == null) {
+            return;
+        }
+        if (scriptStatusView != null) {
+            scriptStatusView.setText(R.string.scripts_checking);
+        }
+        App app = App.from(this);
+        boolean started = app.checkForScriptUpdates(result -> onScriptRefreshResult(result, true));
+        if (!started && !app.isCheckInFlight()) {
+            if (scriptStatusView != null) {
+                scriptStatusView.setText(R.string.scripts_check_failed_to_start);
+            }
+        }
+    }
+
+    private void renderScriptDialog() {
+        if (engine == null || scriptDialog == null || scriptRowsContainer == null) {
+            return;
+        }
+        List<ScriptRecord> records;
+        try {
+            records = engine.getRecords();
+        } catch (Throwable t) {
+            Log.w(TAG, "getRecords failed", t);
+            records = null;
+        }
+        scriptRowsContainer.removeAllViews();
+        int total = 0;
+        int enabled = 0;
+        int installed = 0;
+        if (records != null) {
+            LayoutInflater inflater = getLayoutInflater();
+            for (ScriptRecord record : records) {
+                if (record == null) {
+                    continue;
+                }
+                total++;
+                if (record.enabled) {
+                    enabled++;
+                }
+                if (record.installed) {
+                    installed++;
+                }
+                View row = inflater.inflate(R.layout.item_script, scriptRowsContainer, false);
+                bindScriptRow(row, record);
+                scriptRowsContainer.addView(row);
+            }
+        }
+        if (total == 0) {
+            TextView empty = new TextView(this);
+            empty.setText(R.string.scripts_empty);
+            empty.setPadding(0, dp(16), 0, dp(16));
+            scriptRowsContainer.addView(empty);
+        }
+        if (scriptSummaryView != null) {
+            scriptSummaryView.setText(getString(
+                    R.string.scripts_summary, enabled, total, installed));
+        }
+    }
+
+    private void bindScriptRow(View row, final ScriptRecord record) {
+        TextView nameView = row.findViewById(R.id.script_name);
+        TextView metaView = row.findViewById(R.id.script_meta);
+        TextView sourceView = row.findViewById(R.id.script_source);
+        TextView lastCheckedView = row.findViewById(R.id.script_last_checked);
+        TextView errorView = row.findViewById(R.id.script_error);
+        TextView noticeView = row.findViewById(R.id.script_notice);
+        MaterialSwitch enabledSwitch = row.findViewById(R.id.script_switch);
+
+        String displayName = TextUtils.isEmpty(record.name) ? record.id : record.name;
+        nameView.setText(displayName == null ? "" : displayName);
+
+        String version = TextUtils.isEmpty(record.version) ? "—" : record.version;
+        String meta = getString(R.string.script_version_format, version);
+        if (!TextUtils.isEmpty(record.author)) {
+            meta = meta + " · " + record.author;
+        }
+        metaView.setText(meta);
+
+        String source = record.updateUrl;
+        if (TextUtils.isEmpty(source)) {
+            source = record.downloadUrl;
+        }
+        sourceView.setText(TextUtils.isEmpty(source)
+                ? getString(R.string.script_source_unknown)
+                : getString(R.string.script_source_format, source));
+
+        if (record.lastCheckedAt > 0L) {
+            String time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                    .format(new Date(record.lastCheckedAt));
+            lastCheckedView.setText(getString(R.string.script_last_checked_format, time));
+        } else {
+            lastCheckedView.setText(R.string.script_last_checked_never);
+        }
+
+        if (!TextUtils.isEmpty(record.error)) {
+            errorView.setVisibility(View.VISIBLE);
+            errorView.setText(getString(R.string.script_error_format, record.error));
+        } else {
+            errorView.setVisibility(View.GONE);
+        }
+
+        if (!TextUtils.isEmpty(record.notice)) {
+            noticeView.setVisibility(View.VISIBLE);
+            noticeView.setText(record.notice);
+        } else {
+            noticeView.setVisibility(View.GONE);
+        }
+
+        enabledSwitch.setChecked(record.enabled);
+        enabledSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            try {
+                if (engine != null) {
+                    engine.setEnabled(record.id, isChecked);
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "setEnabled failed", t);
+            }
+            scriptsChangedPendingReload = true;
+            updateScriptSummaryOnly();
+            if (scriptStatusView != null) {
+                scriptStatusView.setText(R.string.scripts_toggle_hint);
+            }
+        });
+        // Defensive: tapping anywhere on the row (name/description) toggles the
+        // same switch, so the control is not limited to the small switch thumb.
+        // The MaterialSwitch still handles its own taps directly.
+        row.setOnClickListener(v -> enabledSwitch.toggle());
+        row.setClickable(true);
+        row.setFocusable(true);
+    }
+
+    private void updateScriptSummaryOnly() {
+        if (engine == null || scriptSummaryView == null) {
+            return;
+        }
+        List<ScriptRecord> records;
+        try {
+            records = engine.getRecords();
+        } catch (Throwable t) {
+            return;
+        }
+        int total = 0;
+        int enabled = 0;
+        int installed = 0;
+        if (records != null) {
+            for (ScriptRecord record : records) {
+                if (record == null) {
+                    continue;
+                }
+                total++;
+                if (record.enabled) {
+                    enabled++;
+                }
+                if (record.installed) {
+                    installed++;
+                }
+            }
+        }
+        scriptSummaryView.setText(getString(R.string.scripts_summary, enabled, total, installed));
+    }
+
+    private void dismissScriptDialogQuietly() {
+        scriptsChangedPendingReload = false;
+        if (scriptDialog != null) {
+            try {
+                scriptDialog.dismiss();
+            } catch (Throwable ignored) {
+            }
+            scriptDialog = null;
+        }
+    }
+
+    private void showScriptMenuDialog() {
+        final UserscriptEngine currentEngine = engine;
+        if (currentEngine == null) {
+            showMessage(getString(R.string.script_menu_empty), Snackbar.LENGTH_LONG);
+            return;
+        }
+        List<MenuCommand> commands;
+        try {
+            commands = currentEngine.getMenuCommands();
+        } catch (Throwable t) {
+            Log.w(TAG, "getMenuCommands failed", t);
+            commands = null;
+        }
+        if (commands == null || commands.isEmpty()) {
+            showMessage(getString(R.string.script_menu_empty), Snackbar.LENGTH_LONG);
+            return;
+        }
+        List<ScriptRecord> records = null;
+        try {
+            records = currentEngine.getRecords();
+        } catch (Throwable ignored) {
+        }
+        final List<MenuCommand> finalCommands = commands;
+        String[] labels = new String[commands.size()];
+        for (int i = 0; i < commands.size(); i++) {
+            MenuCommand command = commands.get(i);
+            String scriptName = null;
+            if (command.scriptId != null && records != null) {
+                for (ScriptRecord record : records) {
+                    if (record != null && command.scriptId.equals(record.id)) {
+                        scriptName = record.name;
+                        break;
+                    }
+                }
+            }
+            String label = command.label == null ? "" : command.label;
+            labels[i] = TextUtils.isEmpty(scriptName) ? label : "[" + scriptName + "] " + label;
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.script_menu_title)
+                .setItems(labels, (dialog, which) -> {
+                    MenuCommand command = finalCommands.get(which);
+                    try {
+                        currentEngine.invokeMenuCommand(command.id);
+                    } catch (Throwable t) {
+                        Log.e(TAG, "invokeMenuCommand failed", t);
+                        showMessage(getString(R.string.script_menu_invoke_failed),
+                                Snackbar.LENGTH_LONG);
+                    }
+                })
+                .setNegativeButton(R.string.close, null)
+                .show();
+    }
+
+    // ---------------------------------------------------------------------
+    // Keepalive status / battery optimization / about
+    // ---------------------------------------------------------------------
+
+    private boolean isIgnoringBatteryOptimizations() {
+        PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
+        return powerManager != null
+                && powerManager.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    // ---------------------------------------------------------------------
+    // Adjustable top safe area (1.1.0)
+    // ---------------------------------------------------------------------
+
+    /**
+     * Auto recommendation in dp: the larger of displayCutout.top and the top
+     * rounded-corner radius (API 31+), floored to dp and capped at 120dp. With
+     * no info it is 0. The emulator reports cutout top 128px at density 2.625
+     * -> 48dp and a 36dp corner, so the recommendation is 48dp.
+     */
+    private int computeRecommendedTopSafeAreaDp(WindowInsetsCompat insets, int cutoutTopPx) {
+        int roundedPx = 0;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                WindowInsets windowInsets = insets.toWindowInsets();
+                if (windowInsets != null) {
+                    RoundedCorner tl = windowInsets.getRoundedCorner(
+                            RoundedCorner.POSITION_TOP_LEFT);
+                    RoundedCorner tr = windowInsets.getRoundedCorner(
+                            RoundedCorner.POSITION_TOP_RIGHT);
+                    if (tl != null) {
+                        roundedPx = Math.max(roundedPx, tl.getRadius());
+                    }
+                    if (tr != null) {
+                        roundedPx = Math.max(roundedPx, tr.getRadius());
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Unable to read top rounded corner insets", t);
+            }
+        }
+        float density = getResources().getDisplayMetrics().density;
+        int dp = (int) Math.floor(Math.max(cutoutTopPx, roundedPx) / density);
+        return TopSafeAreaSettings.clamp(dp);
+    }
+
+    /**
+     * Applies the effective top safe area S: a solid #0B1730 pad above the
+     * page. S is applied as root top padding (with the cutout left/right and
+     * the IME bottom padding), so the WebView starts exactly at y=S and the page
+     * height shrinks accordingly. S=0 restores top y=0.
+     */
+    private void applyTopSafeArea(int dp) {
+        currentTopSafeDp = TopSafeAreaSettings.clamp(dp);
+        applyRootInsetPadding();
+        updatePulldownOpenGap();
+    }
+
+    private void applyRootInsetPadding() {
+        if (rootView == null) {
+            return;
+        }
+        int topPx = Math.round(currentTopSafeDp
+                * getResources().getDisplayMetrics().density);
+        bottomInsetPx = computeBottomInsetPx();
+        rootView.setPadding(insetLeftPx, topPx, insetRightPx, bottomInsetPx);
+    }
+
+    /**
+     * Total bottom padding: IME wins when visible, otherwise the effective
+     * bottom safe area (which already includes the system navigation bar), at
+     * least any bottom cutout. The same px value pushes Snackbars up.
+     */
+    private int computeBottomInsetPx() {
+        float density = getResources().getDisplayMetrics().density;
+        int safePx = Math.round(currentBottomSafeDp * density);
+        return Math.max(imeBottomPx, Math.max(safePx, cutoutBottomPx));
+    }
+
+    /** Open gap = max(164dp, S + 116dp); page translation = gap - S. */
+    private void updatePulldownOpenGap() {
+        if (pulldownContainer == null) {
+            return;
+        }
+        int gapDp = Math.max(164, currentTopSafeDp + 116);
+        int translateDp = Math.max(0, gapDp - currentTopSafeDp);
+        pulldownContainer.setOpenTranslatePx(
+                translateDp * getResources().getDisplayMetrics().density);
+    }
+
+    private void showTopSafeAreaSheet() {
+        if (!isAlive()) {
+            return;
+        }
+        if (topSafeSheet != null && topSafeSheet.isShowing()) {
+            return;
+        }
+        topSafeSheet = new TopSafeAreaSheet(this, topSafeAreaSettings, this);
+        topSafeSheet.show();
+    }
+
+    @Override
+    public int getRecommendedTopSafeAreaDp() {
+        return recommendedTopSafeDp;
+    }
+
+    /** Called live by the sheet: apply immediately and persist. */
+    @Override
+    public void onTopSafeAreaChanged(int dp, boolean auto) {
+        if (auto) {
+            topSafeAreaSettings.setAuto(true);
+        } else {
+            topSafeAreaSettings.setAuto(false);
+            topSafeAreaSettings.setManualDp(TopSafeAreaSettings.clamp(dp));
+        }
+        applyTopSafeArea(topSafeAreaSettings.getEffectiveDp(recommendedTopSafeDp));
+    }
+
+    @Override
+    public void onTopSafeAreaSheetDismissed() {
+        topSafeSheet = null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Adjustable bottom safe area + always-visible navigation bar (1.1.4)
+    // ---------------------------------------------------------------------
+
+    /** Bottom rounded corner radius in px (API 31+), or 0 when unavailable. */
+    private int readBottomRoundedCornerPx(WindowInsetsCompat insets) {
+        int roundedPx = 0;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                WindowInsets windowInsets = insets.toWindowInsets();
+                if (windowInsets != null) {
+                    RoundedCorner bl = windowInsets.getRoundedCorner(
+                            RoundedCorner.POSITION_BOTTOM_LEFT);
+                    RoundedCorner br = windowInsets.getRoundedCorner(
+                            RoundedCorner.POSITION_BOTTOM_RIGHT);
+                    if (bl != null) {
+                        roundedPx = Math.max(roundedPx, bl.getRadius());
+                    }
+                    if (br != null) {
+                        roundedPx = Math.max(roundedPx, br.getRadius());
+                    }
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "Unable to read bottom rounded corner insets", t);
+            }
+        }
+        return roundedPx;
+    }
+
+    /**
+     * Applies the effective bottom safe area S_b (dp). It is always at least
+     * the live system navigation bar height, so the WebView page can never
+     * extend underneath the visible gesture bar / three-button navigation.
+     * Root bottom padding becomes max(ime.bottom, S_b px, cutout.bottom).
+     * The pulldown open gap and top safe area are unchanged.
+     */
+    private void applyBottomSafeArea(int dp) {
+        currentBottomSafeDp = Math.max(navBarMinDp,
+                BottomSafeAreaSettings.clamp(dp));
+        applyRootInsetPadding();
+        if (currentSnackbar != null && currentSnackbar.isShown()) {
+            applySnackbarInsets(currentSnackbar);
+        }
+    }
+
+    private void showBottomSafeAreaSheet() {
+        if (!isAlive()) {
+            return;
+        }
+        if (bottomSafeSheet != null && bottomSafeSheet.isShowing()) {
+            return;
+        }
+        bottomSafeSheet = new BottomSafeAreaSheet(this, bottomSafeAreaSettings, this);
+        bottomSafeSheet.show();
+    }
+
+    @Override
+    public int getRecommendedBottomSafeAreaDp() {
+        return recommendedBottomSafeDp;
+    }
+
+    @Override
+    public int getNavigationBarMinDp() {
+        return navBarMinDp;
+    }
+
+    @Override
+    public boolean isThreeButtonNavigation() {
+        try {
+            int mode = Settings.Secure.getInt(getContentResolver(), "navigation_mode", -1);
+            if (mode >= 0) {
+                // 0 = three-button, 1 = two-button (button-like), 2 = gesture.
+                return mode != 2;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "Unable to read navigation_mode", t);
+        }
+        return navBarMinDp >= 40;
+    }
+
+    /** Called live by the bottom sheet: apply immediately and persist. */
+    @Override
+    public void onBottomSafeAreaChanged(int dp, boolean auto) {
+        if (auto) {
+            bottomSafeAreaSettings.setAuto(true);
+        } else {
+            bottomSafeAreaSettings.setAuto(false);
+            bottomSafeAreaSettings.setManualDp(BottomSafeAreaSettings.clamp(dp));
+        }
+        applyBottomSafeArea(bottomSafeAreaSettings.getEffectiveDp(
+                recommendedBottomSafeDp, navBarMinDp));
+    }
+
+    @Override
+    public void onBottomSafeAreaSheetDismissed() {
+        bottomSafeSheet = null;
+    }
+
+    // ---------------------------------------------------------------------
+    // Configurable top-edge pull-down trigger zone (1.1.4)
+    // ---------------------------------------------------------------------
+
+    private void showPulldownTriggerSheet() {
+        if (!isAlive()) {
+            return;
+        }
+        if (pulldownTriggerSheet != null && pulldownTriggerSheet.isShowing()) {
+            return;
+        }
+        pulldownTriggerSheet = new PulldownTriggerSheet(
+                this, pulldownTriggerSettings, this);
+        pulldownTriggerSheet.show();
+    }
+
+    /** Called live by the trigger sheet: apply immediately and persist. */
+    @Override
+    public void onPulldownTriggerChanged(int dp) {
+        int value = PulldownTriggerSettings.clamp(dp);
+        pulldownTriggerSettings.setHeightDp(value);
+        if (pulldownContainer != null) {
+            pulldownContainer.setTriggerZoneHeightDp(value);
+        }
+    }
+
+    @Override
+    public void onPulldownTriggerSheetDismissed() {
+        pulldownTriggerSheet = null;
+    }
+
+    private void showKeepAliveDialog() {
+        boolean running = KeepAliveService.isRunning();
+        boolean ignoring = isIgnoringBatteryOptimizations();
+        boolean notifications = NotificationManagerCompat.from(this).areNotificationsEnabled();
+
+        String message = getString(R.string.keepalive_dialog_message,
+                getString(running ? R.string.state_running : R.string.state_not_running),
+                getString(running ? R.string.state_held : R.string.state_not_held),
+                getString(ignoring ? R.string.state_allowed : R.string.state_restricted),
+                getString(notifications ? R.string.state_enabled : R.string.state_disabled));
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.keepalive_dialog_title)
+                .setMessage(message)
+                .setNegativeButton(R.string.close, null);
+        if (ignoring) {
+            builder.setPositiveButton(R.string.app_settings,
+                    (dialog, which) -> openAppDetailsSettings());
+        } else {
+            builder.setPositiveButton(R.string.keepalive_battery_action,
+                    (dialog, which) -> requestIgnoreBatteryOptimizations());
+        }
+        if (!notifications) {
+            builder.setNeutralButton(R.string.notification_permission_action,
+                    (dialog, which) -> requestNotificationPermissionAgain());
+        }
+        builder.show();
+    }
+
+    private void requestIgnoreBatteryOptimizations() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.w(TAG, "Battery optimization request intent unavailable", e);
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Exception e2) {
+                Log.w(TAG, "Battery optimization settings unavailable", e2);
+                openAppDetailsSettings();
+            }
+        }
+    }
+
+    private void openAppDetailsSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to open app settings", e);
+            showMessage(getString(R.string.unable_to_open_settings), Snackbar.LENGTH_LONG);
+        }
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (!isAlive()) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        App app = App.from(this);
+        if (app.wasNotificationPrompted()) {
+            return;
+        }
+        app.markNotificationPrompted();
+        ActivityCompat.requestPermissions(this,
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                REQUEST_POST_NOTIFICATIONS);
+    }
+
+    private void requestNotificationPermissionAgain() {
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQUEST_POST_NOTIFICATIONS);
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            startActivity(intent);
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to open notification settings", e);
+            openAppDetailsSettings();
+        }
+    }
+
+    private void showAboutDialog() {
+        String version = "";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.about_title)
+                .setMessage(getString(R.string.about_message, version))
+                .setPositiveButton(R.string.close, null)
+                .show();
+    }
+
+    private void showWebViewUpgradeDialog() {
+        if (webViewUpgradeDialogShown || !isAlive()) {
+            return;
+        }
+        webViewUpgradeDialogShown = true;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.webview_upgrade_title)
+                .setMessage(R.string.webview_upgrade_message)
+                .setPositiveButton(R.string.webview_upgrade_positive,
+                        (dialog, which) -> openWebViewUpdateStore())
+                .setNegativeButton(R.string.webview_upgrade_negative, null)
+                .show();
+    }
+
+    private void openWebViewUpdateStore() {
+        String[] packages = new String[]{"com.google.android.webview", "com.android.webview"};
+        for (String pkg : packages) {
+            try {
+                Intent market = new Intent(Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=" + pkg));
+                market.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(market);
+                return;
+            } catch (ActivityNotFoundException ignored) {
+                // try the next package / web fallback
+            } catch (Exception e) {
+                Log.w(TAG, "Play Store intent failed", e);
+            }
+        }
+        try {
+            Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse(
+                    "https://play.google.com/store/apps/details?id=com.google.android.webview"));
+            web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(web);
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to open WebView update page", e);
+            showMessage(getString(R.string.no_app_for_link), Snackbar.LENGTH_LONG);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Small helpers
+    // ---------------------------------------------------------------------
+
+    private boolean isAlive() {
+        return !activityDestroying && !isFinishing() && !isDestroyed();
+    }
+
+    private int dp(int value) {
+        return Math.round(getResources().getDisplayMetrics().density * value);
+    }
+
+    private void showMessage(CharSequence text, int duration) {
+        if (!isAlive() || rootView == null) {
+            return;
+        }
+        if (currentSnackbar != null) {
+            currentSnackbar.dismiss();
+        }
+        currentSnackbar = Snackbar.make(rootView, text, duration);
+        currentSnackbar.show();
+        applySnackbarInsets(currentSnackbar);
+    }
+
+    private void showMessageWithAction(CharSequence text, int duration,
+                                       CharSequence actionText, View.OnClickListener action) {
+        if (!isAlive() || rootView == null) {
+            return;
+        }
+        if (currentSnackbar != null) {
+            currentSnackbar.dismiss();
+        }
+        currentSnackbar = Snackbar.make(rootView, text, duration)
+                .setAction(actionText, action);
+        currentSnackbar.show();
+        applySnackbarInsets(currentSnackbar);
+    }
+
+    /**
+     * Snackbars attach to the activity content FrameLayout, which extends under the
+     * nav bar with edge-to-edge. Push them above the system bar / keyboard inset.
+     */
+    private void applySnackbarInsets(Snackbar snackbar) {
+        if (snackbar == null || bottomInsetPx <= 0) {
+            return;
+        }
+        View snackbarView = snackbar.getView();
+        ViewGroup.LayoutParams params = snackbarView.getLayoutParams();
+        if (params instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams margins = (ViewGroup.MarginLayoutParams) params;
+            margins.bottomMargin = Math.max(margins.bottomMargin, bottomInsetPx);
+            snackbarView.setLayoutParams(margins);
+        }
+    }
+
+    /**
+     * Runtime-owned, tiny JS bridge for the at-top scroll probe. Registered as
+     * {@code __mwiShellRuntime}. It is separate from the engine's
+     * {@code __mwiShellHost} bridge and exposes only one method.
+     */
+    public final class RuntimeJsBridge {
+        @JavascriptInterface
+        public void setAtTop(final boolean atTop) {
+            mainHandler.post(() -> {
+                if (!isAlive() || pulldownContainer == null) {
+                    return;
+                }
+                if (pulldownContainer.isAtTop() != atTop) {
+                    Log.d(TAG, "runtime atTop=" + atTop);
+                }
+                pulldownContainer.setAtTop(atTop);
+            });
+        }
+    }
+}

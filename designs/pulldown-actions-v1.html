@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1800">
+<title>下拉操作区 · 设计稿 v1 — MWI Shell</title>
+<!--
+  下拉操作区 · 设计稿 v1  (mwi-shell 1.0.3 → 下一版)
+  ---------------------------------------------------------------------------
+  可编辑源文件。两个视图共用同一套「松手展开」屏幕 DOM：
+
+    file:///…/designs/pulldown-actions-v1.html              → 三态设计板 1800×1500
+    file:///…/designs/pulldown-actions-v1.html?view=open    → 展开态单图 1080×2400
+
+  重新渲染（本机 Chrome headless）：./render.sh
+
+  设计基准：1080×2400 屏幕，1dp = 2.625px（约 411dp 宽）。
+    · 展开空隙        164dp = 430.5px
+    · 拖动示意空隙     96dp = 252px（吸附阈值 ≈72dp）
+    · 页面顶部圆角     24dp = 63px
+    · 摄像头安全区     48dp = 126px（模拟器 displayCutout top ≈128px / 48.8dp；内容从安全区下方开始）
+    · 按钮             56dp = 147px，三列中心 250 / 540 / 830px
+    · 标签             13sp = 34.125px
+
+  背景来自 qa/evidence/addendum103/02_loaded_top_y0.png；已裁掉底部 126px 旧工具栏，
+  存为 assets/game-top-1080x2274.png，绘制时等比放大到 1140×2400 铺满 1080 宽（左右各裁 30px）。
+  图标沿用 app/src/main/res/drawable/ic_refresh.xml 与 ic_scripts.xml 的 pathData，更多用竖三点。
+-->
+<style>
+  :root {
+    --zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    --en: "SF Pro Display", -apple-system, "Helvetica Neue", Arial, sans-serif;
+
+    /* Board palette — deep plum, lavender ink */
+    --bg-deep: #1a102d;
+    --ink: #f5efff;
+    --muted: #b4a4cf;
+    --faint: #8c7da9;
+    --accent: #cdbcff;
+    --accent-strong: #e1d5ff;
+    --hairline: rgba(212, 194, 255, .16);
+
+    /* Screen geometry — 1080 × 2400 is drawn at 1:1, then scaled 42% on the board */
+    --dp: 2.625px;
+    --screen-w: 1080px;
+    --screen-h: 2400px;
+    --open-gap: calc(164 * var(--dp));   /* 430.5px */
+    --drag-gap: calc(96 * var(--dp));    /* 252px */
+    --page-radius: calc(24 * var(--dp)); /* 63px */
+    --safe-top: calc(48 * var(--dp));    /* 126px ≈ emulator displayCutout top (128px / 48.8dp) */
+
+    /* Screen palette — M3 surface / primary family, matching the scripts dialog */
+    --surface: #f9f5ff;
+    --surface-low: #efe7fb;
+    --primary: #5c4795;
+    --on-surface: #2b1e3d;
+    --on-surface-soft: #57466f;
+    --label: #3e2e5f;
+
+    --board-scale: .42;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 1800px; height: 1500px; overflow: hidden;
+    background: #130c23;
+    color: var(--ink);
+    font-family: var(--zh);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }
+  h1, h2, p, ol { margin: 0; }
+  ol { padding: 0; list-style: none; }
+  .num { font-family: var(--en); font-variant-numeric: tabular-nums; }
+
+  /* ============================== BOARD ============================== */
+  #board {
+    position: relative; width: 1800px; height: 1500px; overflow: hidden;
+    background:
+      radial-gradient(980px 640px at 92% -4%, rgba(134, 102, 255, .24), transparent 63%),
+      radial-gradient(820px 560px at 0% 104%, rgba(98, 68, 180, .22), transparent 70%),
+      linear-gradient(154deg, #24173e 0%, #1a102e 47%, #150d27 100%);
+  }
+  #board::before { /* quiet dot grid, fades out toward the phones */
+    content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .42;
+    background-image: radial-gradient(rgba(217, 201, 255, .20) 1px, transparent 1.4px);
+    background-size: 27px 27px;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, rgba(0,0,0,.6) 210px, transparent 560px);
+            mask-image: linear-gradient(to bottom, #000 0, rgba(0,0,0,.6) 210px, transparent 560px);
+  }
+  .orb { position: absolute; border-radius: 50%; pointer-events: none; }
+  .orb-a { width: 780px; height: 660px; right: -300px; top: -360px; background: radial-gradient(closest-side, rgba(135, 103, 255, .20), transparent 76%); }
+  .orb-b { width: 720px; height: 520px; left: -310px; bottom: -290px; background: radial-gradient(closest-side, rgba(118, 80, 196, .18), transparent 76%); }
+
+  .masthead { position: absolute; left: 84px; right: 84px; top: 40px; z-index: 2; }
+  .eyebrow { display: flex; align-items: center; gap: 12px; height: 22px; white-space: nowrap; }
+  .eyebrow-mark { width: 26px; height: 2px; border-radius: 2px; background: var(--accent); flex: none; }
+  .eyebrow .en { font-family: var(--en); font-size: 14px; line-height: 22px; letter-spacing: .19em; color: #c4b2e6; }
+  .eyebrow .sep { color: #6f5e90; font-size: 13px; }
+  .eyebrow .zh { font-size: 14px; line-height: 22px; letter-spacing: .04em; color: #9c8cba; }
+
+  .masthead h1 { margin-top: 8px; font-size: 62px; line-height: 72px; font-weight: 600; letter-spacing: .01em; color: var(--ink); white-space: nowrap; }
+  .masthead h1 .title-dot { color: #bca8ed; margin: 0 .12em; }
+  .lede { margin-top: 4px; font-size: 21px; line-height: 30px; color: var(--muted); letter-spacing: .01em; white-space: nowrap; }
+  .lede strong { color: #dccffa; font-weight: 500; }
+
+  .masthead-side { position: absolute; right: 0; top: 8px; display: flex; align-items: center; gap: 16px; }
+  .glyph {
+    width: 58px; height: 58px; flex: none; border-radius: 19px; display: grid; place-items: center;
+    color: #2a1b47;
+    background: linear-gradient(152deg, #e4d8ff 0%, #c3aeff 52%, #a98cf8 100%);
+    box-shadow: 0 14px 30px rgba(110, 79, 214, .30), inset 0 1px 0 rgba(255,255,255,.55);
+  }
+  .glyph svg { width: 32px; height: 32px; display: block; }
+  .side-copy { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .side-title { font-family: var(--en); font-size: 14px; line-height: 19px; letter-spacing: .17em; color: #d9caf8; }
+  .side-sub { font-size: 13px; line-height: 18px; color: #8879a5; letter-spacing: .03em; }
+
+  /* Three states — same width, same scale, equal spacing */
+  .states { position: absolute; left: 84px; right: 84px; top: 194px; display: flex; justify-content: space-between; align-items: flex-start; z-index: 2; }
+  .state { width: 453.6px; flex: none; }
+  .state-head { display: flex; align-items: center; height: 34px; margin-bottom: 10px; }
+  .state-index {
+    flex: none; height: 26px; padding: 0 10px; margin-right: 12px; border-radius: 100px;
+    display: inline-flex; align-items: center;
+    font-family: var(--en); font-size: 14px; font-weight: 600; line-height: 1; letter-spacing: .06em;
+    color: #d6c5ff; background: rgba(199, 177, 255, .10); border: 1px solid rgba(199, 177, 255, .30);
+  }
+  .state-head h2 { font-size: 25px; line-height: 34px; font-weight: 600; letter-spacing: .01em; color: #f8f2ff; white-space: nowrap; }
+  .state-head h2 small { font-size: 18px; font-weight: 400; color: #a695c5; letter-spacing: 0; margin-left: 6px; }
+  .state-chip {
+    margin-left: auto; flex: none; padding: 4px 12px 5px; border-radius: 100px;
+    font-size: 14px; line-height: 21px; color: #d8c8fa; letter-spacing: .03em; white-space: nowrap;
+    background: rgba(200, 180, 255, .075); border: 1px solid rgba(200, 180, 255, .19);
+  }
+  .state-chip .num { font-size: 14px; letter-spacing: .01em; }
+
+  /* Phone preview — 1080×2400 screen scaled to 453.6×1008 */
+  .slot {
+    position: relative; width: 453.6px; height: 1008px; overflow: hidden; border-radius: 25px;
+    background: #0c0817;
+    box-shadow:
+      0 30px 70px rgba(3, 0, 14, .56),
+      0 12px 24px rgba(3, 0, 14, .36),
+      0 0 0 1px rgba(226, 210, 255, .26),
+      0 0 0 7px #120b22,
+      0 0 0 8px rgba(205, 185, 255, .13);
+  }
+  .slot > .screen { position: absolute; left: 0; top: 0; transform: scale(var(--board-scale)); transform-origin: top left; }
+
+  .state-foot { margin-top: 14px; }
+  .state-line { font-size: 22px; line-height: 31px; font-weight: 500; color: #f0e7ff; letter-spacing: .01em; white-space: nowrap; }
+  .state-line em { font-style: normal; color: #d0bcff; }
+  .state-sub { margin-top: 2px; font-size: 17px; line-height: 25px; color: #a596c0; white-space: nowrap; }
+
+  /* Footer: the four behavioural rules + a compact spec row */
+  .foot { position: absolute; left: 84px; right: 84px; bottom: 32px; z-index: 2; }
+  .rules {
+    height: 88px; padding: 0 30px 0 34px; display: flex; align-items: center;
+    border-radius: 26px; border: 1px solid var(--hairline);
+    background: linear-gradient(105deg, rgba(255, 255, 255, .052), rgba(255, 255, 255, .022));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.045);
+  }
+  .rules-label { width: 138px; flex: none; display: flex; flex-direction: column; gap: 1px; }
+  .rules-label b { font-size: 21px; line-height: 27px; font-weight: 600; color: #ebe0ff; letter-spacing: .10em; }
+  .rules-label span { font-family: var(--en); font-size: 10px; line-height: 14px; letter-spacing: .21em; color: #8e80aa; }
+  .rules-list { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); align-items: center; gap: 20px; }
+  .rules-list li { display: flex; align-items: center; gap: 11px; font-size: 23px; line-height: 32px; font-weight: 500; color: #eee5ff; white-space: nowrap; letter-spacing: .005em; }
+  .rules-list .num {
+    flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; letter-spacing: .03em; color: #d5c4ff;
+    background: rgba(199, 177, 255, .14); border: 1px solid rgba(199, 177, 255, .17);
+  }
+
+  .specrow { margin-top: 14px; display: flex; align-items: baseline; font-size: 17px; line-height: 26px; color: #9e90b9; white-space: nowrap; letter-spacing: .015em; }
+  .specrow b { font-weight: 500; color: #d3c6ea; }
+  .specrow .dot { margin: 0 13px; color: #655780; }
+  .specrow .spec-right { margin-left: auto; font-family: var(--en); font-size: 14px; letter-spacing: .045em; color: #83749e; }
+
+  /* ============================== SCREEN (1080×2400) ============================== */
+  .screen {
+    position: relative; width: 1080px; height: 2400px; overflow: hidden;
+    background: var(--surface); color: var(--on-surface);
+    font-family: var(--zh); -webkit-font-smoothing: antialiased;
+    --gap: 0px;
+  }
+  .screen.s-collapsed { --gap: 0px; }
+  .screen.s-drag { --gap: var(--drag-gap); }
+  .screen.s-open { --gap: var(--open-gap); }
+
+  /* The light lavender action band sits behind the page and is uncovered as it moves down. */
+  .reveal {
+    position: absolute; left: 0; top: 0; width: 1080px; height: var(--open-gap); z-index: 1; overflow: hidden;
+    background: linear-gradient(180deg, #fcf9ff 0%, #f8f3ff 46%, #efe7fb 100%);
+  }
+  .reveal::before { /* faint lavender bloom behind the buttons */
+    content: ""; position: absolute; left: 50%; top: 52px; width: 760px; height: 320px; transform: translateX(-50%);
+    background: radial-gradient(closest-side, rgba(165, 135, 255, .18), rgba(165, 135, 255, 0) 76%);
+    pointer-events: none;
+  }
+  .pull-hint {
+    position: absolute; left: 0; top: var(--safe-top); width: 100%; height: calc(16 * var(--dp));
+    display: flex; align-items: center; justify-content: center; gap: calc(1.5 * var(--dp));
+    font-size: calc(11 * var(--dp)); line-height: 1; font-weight: 500; letter-spacing: .10em;
+    color: rgba(69, 52, 105, .60); white-space: nowrap;
+  }
+  .pull-hint svg { width: calc(13 * var(--dp)); height: calc(13 * var(--dp)); display: block; color: rgba(69, 52, 105, .58); }
+  .screen.s-open .pull-hint { opacity: 0; }   /* the hint is only for the drag phase */
+
+  .actions {
+    position: absolute; left: 0; top: calc(70 * var(--dp)); width: 100%;
+    display: flex; justify-content: center; gap: 143px;   /* centres at 251.25 / 540 / 828.75px */
+  }
+  .action { width: calc(56 * var(--dp)); flex: none; display: flex; flex-direction: column; align-items: center; }
+  .action-btn {
+    width: calc(56 * var(--dp)); height: calc(56 * var(--dp)); border-radius: 50%;
+    display: grid; place-items: center; color: var(--primary);
+    background: linear-gradient(180deg, #ffffff 0%, #f6f0ff 100%);
+    border: 1.5px solid rgba(103, 80, 164, .14);
+    box-shadow:
+      0 12px 24px rgba(72, 48, 122, .13),
+      0 2px 6px rgba(72, 48, 122, .09),
+      inset 0 1px 0 rgba(255, 255, 255, .96);
+  }
+  .action-btn svg { width: calc(24 * var(--dp)); height: calc(24 * var(--dp)); display: block; }
+  .action-label {
+    margin-top: calc(4 * var(--dp)); font-size: calc(13 * var(--dp)); line-height: calc(18 * var(--dp));
+    font-weight: 500; letter-spacing: .015em; color: var(--label); white-space: nowrap;
+  }
+  .screen.s-drag .actions { opacity: .58; }   /* partial fade-in while the page is still travelling */
+
+  /* The game page: 24dp top radius, a soft upward shadow, shifted down by the reveal gap. */
+  .page {
+    position: absolute; left: 0; top: var(--gap); bottom: 0; width: 1080px; z-index: 5; overflow: hidden;
+    border-radius: var(--page-radius) var(--page-radius) 0 0;
+    background: #0f1630;
+    box-shadow: 0 -12px 30px rgba(39, 24, 78, .20), 0 -2px 8px rgba(39, 24, 78, .16);
+  }
+  .page > img {
+    position: absolute; left: 50%; top: 0; display: block; height: 2400px; width: auto; max-width: none;
+    transform: translateX(-50%);
+  }
+  .screen.s-collapsed .page { top: 0; border-radius: 0; box-shadow: none; }
+
+  /* Punch-hole camera: kept visible in the design to show the 48dp safe area. */
+  .camera {
+    position: absolute; left: 50%; top: calc(14 * var(--dp)); width: calc(18 * var(--dp)); height: calc(18 * var(--dp));
+    margin-left: calc(-9 * var(--dp)); border-radius: 50%; z-index: 30; pointer-events: none;
+    background: radial-gradient(circle at 40% 36%, #2d2942 0 10%, #0c0a14 38%, #04040a 100%);
+    box-shadow: 0 0 0 2px rgba(12, 10, 22, .40), inset 0 0 0 5px #0b0914;
+  }
+  .camera::after {
+    content: ""; position: absolute; inset: 27%; border-radius: 50%;
+    background: radial-gradient(circle at 36% 32%, #514c73, #1b1828 56%, #07060d 100%);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05);
+  }
+
+  /* ============================== OPEN-ONLY VIEW ============================== */
+  #open-view { display: none; }
+  html.view-open, html.view-open body { width: 1080px; height: 2400px; overflow: hidden; background: #f3ecfb; }
+  html.view-open #board { display: none; }
+  html.view-open #open-view { display: block; position: relative; width: 1080px; height: 2400px; overflow: hidden; }
+  html.view-open #open-view .slot {
+    width: 1080px; height: 2400px; border-radius: 0; background: #f3ecfb;
+    box-shadow: none; overflow: hidden;
+  }
+  html.view-open #open-view .slot > .screen { transform: none; }
+
+  /* Optional measurement helper: add ?diag=1 to render a tiny outline over text blocks. */
+  html.diag .state-line, html.diag .state-sub, html.diag .state-head h2, html.diag .rules-list li,
+  html.diag .specrow, html.diag .lede, html.diag .masthead h1, html.diag .action-label, html.diag .pull-hint {
+    outline: 1px solid rgba(255, 0, 120, .55);
+  }
+</style>
+</head>
+<body>
+
+<!-- Reusable icon paths. Refresh and scripts pathData come straight from the Android vector drawables. -->
+<svg width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true">
+  <defs>
+    <symbol id="i-refresh" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M17.65,6.35C16.2,4.9 14.21,4 12,4c-4.42,0 -7.99,3.58 -7.99,8s3.57,8 7.99,8c3.73,0 6.84,-2.55 7.73,-6h-2.08c-0.82,2.33 -3.04,4 -5.65,4 -3.31,0 -6,-2.69 -6,-6s2.69,-6 6,-6c1.66,0 3.14,0.69 4.22,1.78L13,11h7V4l-2.35,2.35z"/>
+    </symbol>
+    <symbol id="i-scripts" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M9.4,16.6L4.8,12l4.6,-4.6L8,6l-6,6 6,6 1.4,-1.4zM14.6,16.6l4.6,-4.6 -4.6,-4.6L16,6l6,6 -6,6 -1.4,-1.4z"/>
+    </symbol>
+    <symbol id="i-more" viewBox="0 0 24 24">
+      <circle cx="12" cy="5" r="2" fill="currentColor"/>
+      <circle cx="12" cy="12" r="2" fill="currentColor"/>
+      <circle cx="12" cy="19" r="2" fill="currentColor"/>
+    </symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24">
+      <path d="M6.5 9.25 12 14.75l5.5-5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<main id="board" aria-label="下拉操作区 · 设计稿 v1">
+  <div class="orb orb-a"></div>
+  <div class="orb orb-b"></div>
+
+  <header class="masthead">
+    <div class="eyebrow">
+      <span class="eyebrow-mark"></span>
+      <span class="en">MWI SHELL · INTERACTION STUDY</span>
+      <span class="sep">/</span>
+      <span class="zh">1.0.3 → 下一代 · 无底部常驻栏</span>
+    </div>
+    <h1>下拉操作区 <span class="title-dot">·</span> 设计稿 v1</h1>
+    <p class="lede">收起常驻底栏，把<strong>「重新载入 / 脚本管理 / 更多」</strong>移到页面到顶后继续下拉的顶部操作区。</p>
+    <div class="masthead-side" aria-hidden="true">
+      <div class="glyph"><svg><use href="#i-chevron-down"/></svg></div>
+      <div class="side-copy">
+        <div class="side-title">PULL-DOWN ACTIONS</div>
+        <div class="side-sub">3 STATES · 1080 × 2400</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="states" aria-label="三种状态">
+    <!-- 01 ----------------------------------------------------------------- -->
+    <article class="state state-1">
+      <div class="state-head">
+        <span class="state-index num">01</span>
+        <h2>全屏收起</h2>
+        <span class="state-chip">无底栏</span>
+      </div>
+      <div class="slot">
+        <div class="screen s-collapsed">
+          <div class="reveal" aria-hidden="true">
+            <div class="pull-hint">继续下拉 <svg><use href="#i-chevron-down"/></svg></div>
+            <div class="actions">
+              <div class="action"><span class="action-btn"><svg><use href="#i-refresh"/></svg></span><span class="action-label">重新载入</span></div>
+              <div class="action"><span class="action-btn"><svg><use href="#i-scripts"/></svg></span><span class="action-label">脚本管理</span></div>
+              <div class="action"><span class="action-btn"><svg><use href="#i-more"/></svg></span><span class="action-label">更多</span></div>
+            </div>
+          </div>
+          <div class="page">
+            <img src="assets/game-top-1080x2274.png" alt="Milky Way Idle 游戏页面（已裁掉旧底部工具栏）" width="1080" height="2274">
+          </div>
+          <div class="camera" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="state-foot">
+        <p class="state-line">平时全屏，<em>没有常驻按钮栏</em></p>
+        <p class="state-sub">旧 48dp 底栏取消 · 画面从上铺到下</p>
+      </div>
+    </article>
+
+    <!-- 02 ----------------------------------------------------------------- -->
+    <article class="state state-2">
+      <div class="state-head">
+        <span class="state-index num">02</span>
+        <h2>到顶后 · 下拉中</h2>
+        <span class="state-chip"><span class="num">≈96dp</span> 空隙</span>
+      </div>
+      <div class="slot">
+        <div class="screen s-drag">
+          <div class="reveal" aria-hidden="true">
+            <div class="pull-hint">继续下拉 <svg><use href="#i-chevron-down"/></svg></div>
+            <div class="actions">
+              <div class="action"><span class="action-btn"><svg><use href="#i-refresh"/></svg></span><span class="action-label">重新载入</span></div>
+              <div class="action"><span class="action-btn"><svg><use href="#i-scripts"/></svg></span><span class="action-label">脚本管理</span></div>
+              <div class="action"><span class="action-btn"><svg><use href="#i-more"/></svg></span><span class="action-label">更多</span></div>
+            </div>
+          </div>
+          <div class="page">
+            <img src="assets/game-top-1080x2274.png" alt="" width="1080" height="2274">
+          </div>
+          <div class="camera" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="state-foot">
+        <p class="state-line">网页跟手下移，<em>按钮渐显</em></p>
+        <p class="state-sub">页面到最顶部才触发 · 轻提示「继续下拉」</p>
+      </div>
+    </article>
+
+    <!-- 03 ----------------------------------------------------------------- -->
+    <article class="state state-3">
+      <div class="state-head">
+        <span class="state-index num">03</span>
+        <h2>松手停住</h2>
+        <span class="state-chip"><span class="num">164dp</span> 展开</span>
+      </div>
+      <div class="slot">
+        <div class="screen s-open">
+          <div class="reveal">
+            <div class="pull-hint" aria-hidden="true">继续下拉 <svg><use href="#i-chevron-down"/></svg></div>
+            <div class="actions">
+              <div class="action"><span class="action-btn" role="img" aria-label="重新载入"><svg><use href="#i-refresh"/></svg></span><span class="action-label">重新载入</span></div>
+              <div class="action"><span class="action-btn" role="img" aria-label="脚本管理"><svg><use href="#i-scripts"/></svg></span><span class="action-label">脚本管理</span></div>
+              <div class="action"><span class="action-btn" role="img" aria-label="更多"><svg><use href="#i-more"/></svg></span><span class="action-label">更多</span></div>
+            </div>
+          </div>
+          <div class="page">
+            <img src="assets/game-top-1080x2274.png" alt="" width="1080" height="2274">
+          </div>
+          <div class="camera" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="state-foot">
+        <p class="state-line">松手不刷新，<em>停在这里</em></p>
+        <p class="state-sub">空隙 164dp · 圆钮 56dp · 顶部安全区 48dp</p>
+      </div>
+    </article>
+  </section>
+
+  <footer class="foot">
+    <div class="rules">
+      <div class="rules-label"><b>交互规则</b><span>BEHAVIOR</span></div>
+      <ol class="rules-list">
+        <li><span class="num">01</span>仅页面到最顶部时触发</li>
+        <li><span class="num">02</span>松手不刷新，停在这里</li>
+        <li><span class="num">03</span>点按钮执行后收起</li>
+        <li><span class="num">04</span>上滑或点空白处收起</li>
+      </ol>
+    </div>
+    <div class="specrow">
+      <span>展开空隙 <b>164dp</b></span><span class="dot">·</span>
+      <span>吸附阈值 <b>≈72dp</b></span><span class="dot">·</span>
+      <span>按钮 <b>56dp</b></span><span class="dot">·</span>
+      <span>页面圆角 <b>24dp</b></span><span class="dot">·</span>
+      <span>顶部安全区（挖孔）<b>48dp</b></span>
+      <span class="spec-right">三态等比例 42% · 1080 × 2400</span>
+    </div>
+  </footer>
+</main>
+
+<div id="open-view" aria-label="松手展开态 1080 × 2400"></div>
+
+<script>
+(function () {
+  var params = new URLSearchParams(location.search);
+  if (params.get('diag') === '1') document.documentElement.classList.add('diag');
+  if (params.get('view') === 'open') {
+    document.documentElement.classList.add('view-open');
+    var source = document.querySelector('.state-3 .slot');
+    document.getElementById('open-view').appendChild(source.cloneNode(true));
+  }
+})();
+</script>
+</body>
+</html>

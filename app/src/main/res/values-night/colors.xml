@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="mwi_window_background">#1C1B1F</color>
+    <color name="mwi_error">#F2B8B5</color>
+
+    <!-- 1.1.5 night palette for the pulldown action tray and chips.
+         Deep purple tray + light lavender icons/labels/hints. -->
+    <color name="mwi_pulldown_panel_top">#FF1F1830</color>
+    <color name="mwi_pulldown_panel_mid">#FF271E3B</color>
+    <color name="mwi_pulldown_panel_bottom">#FF312547</color>
+    <color name="mwi_pulldown_icon">#FFD0BCFF</color>
+    <color name="mwi_pulldown_label">#FFEADDFF</color>
+    <color name="mwi_pulldown_hint">#B3D8C8F0</color>
+    <color name="mwi_chip_bg">#FF43335E</color>
+    <color name="mwi_pulldown_circle_start">#FF3E3159</color>
+    <color name="mwi_pulldown_circle_end">#FF2C2342</color>
+    <color name="mwi_pulldown_circle_stroke">#806C5A99</color>
+    <color name="mwi_sheet_handle">#FF6F5A91</color>
+</resources>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Shared items. DayNight chooses the palette; the light/dark variant only
+         flips the system bar icon colours. -->
+    <style name="Theme.MwiShell.Base" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/mwi_window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">shortEdges</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+
+    <style name="Theme.MwiShell" parent="Theme.MwiShell.Base">
+        <!-- The status bar is hidden (transiently revealed over the dark
+             #0B1730 root) and the navigation bar is always visible over the
+             same dark background: both need light icons in every theme. -->
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+    </style>
+
+    <!-- Custom script manager dialog. Its window is sized explicitly in
+         MainActivity so the weighted list viewport always stays inside the
+         dialog above the pinned equal-width action row. -->
+    <style name="Theme.MwiShell.Dialog" parent="Theme.Material3.DayNight.Dialog.Alert">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

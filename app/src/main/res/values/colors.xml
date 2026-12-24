@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#2E6B3F</color>
+    <color name="mwi_window_background">#FFFBFE</color>
+    <color name="mwi_error">#B3261E</color>
+    <!-- 1.1.0 top safe area / pulldown action sheet -->
+    <color name="mwi_safe_area_bg">#FF0B1730</color>
+    <color name="mwi_page_bg">#FF0F1630</color>
+    <color name="mwi_pulldown_panel_top">#FFFCF9FF</color>
+    <color name="mwi_pulldown_panel_mid">#FFF8F3FF</color>
+    <color name="mwi_pulldown_panel_bottom">#FFEFE7FB</color>
+    <color name="mwi_pulldown_icon">#FF5C4795</color>
+    <color name="mwi_pulldown_label">#FF3E2E5F</color>
+    <color name="mwi_pulldown_hint">#99453469</color>
+    <color name="mwi_chip_bg">#FFF0E8FB</color>
+    <!-- pulls used by bg_pulldown_circle / bg_sheet_handle (night overrides in values-night) -->
+    <color name="mwi_pulldown_circle_start">#FFFFFFFF</color>
+    <color name="mwi_pulldown_circle_end">#FFF6F0FF</color>
+    <color name="mwi_pulldown_circle_stroke">#246750A4</color>
+    <color name="mwi_sheet_handle">#FFD5C8EC</color>
+</resources>

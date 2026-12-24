@@ -1,0 +1,6 @@
+# Copy to tools/signing.properties (chmod 600) and fill in from the private
+# backup. Never commit the real file. See tools/SIGNING.md.
+storeFile=keystore/mwi-shell-release.jks
+storePassword=CHANGE_ME
+keyAlias=mwi-shell
+keyPassword=CHANGE_ME
