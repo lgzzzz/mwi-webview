@@ -34,6 +34,9 @@ source tools/android-env.sh
 
 ## 构建（推荐直接跑脚本，脚本会 source 环境）
 
+`dist/` 是本地构建输出目录，已 gitignore、不入库；`dist/mwi-shell-*.apk`、`dist/SHA256SUMS` 等都是
+本地产物，克隆仓库后不存在，APK 需用下面的命令重新构建。
+
 ```bash
 tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.2.1.apk（已签名 + apksigner verify + sha256）
 tools/build.sh debug     # -> dist/mwi-shell-1.2.1-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
@@ -101,6 +104,6 @@ tools/emulator.sh stop
   解压后 assets 与 `app/src/main/assets/` 逐字节一致；MWITools 为
   2,104,117 B / sha256 `98520cf08a1ea603daaab5280630a5ffe85d28edd99a258fc174abf0832aac04`。
 
-`dist/SHA256SUMS` 记录当前版本的 sha256（旧版本产物可保留在 dist/，但不列入）。
+`dist/SHA256SUMS`（本地产物，不入库）记录当前版本的 sha256（旧版本产物可保留在本地 `dist/`，但不列入）。
 
 1.2.0（versionCode 12）是 CursorWindow 溢出的 FAIL 中间版（MWITools 2.1MB 整行读取崩溃）；1.2.1 / versionCode 13 起 `ScriptStore.loadCode/loadRequires` 用 length + substr 分块（256K chars）读取，`CursorWindowChunkingGuardTest` 守卫。

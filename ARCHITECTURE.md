@@ -23,9 +23,10 @@
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
 - 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`
-- 当前最终 APK：`mwi-shell/dist/mwi-shell-1.2.1.apk`（7,328,676 B；SHA-256
+- 当前最终 APK（本地构建产物，`dist/` 已 gitignore、不入库，克隆后需按 README「验证与开发」构建）：
+  `mwi-shell/dist/mwi-shell-1.2.1.apk`（7,328,676 B；SHA-256
   `fe6d2983f27601dcc440579e625bb5edd24f4cbb680c5d8dd3ea82b052f50430`）
-- 调试包：`mwi-shell/dist/mwi-shell-1.2.1-debug.apk`（8,838,182 B；SHA-256
+- 调试包（同样是本地产物，不入库）：`mwi-shell/dist/mwi-shell-1.2.1-debug.apk`（8,838,182 B；SHA-256
   `315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`）
 
 ## 工作分工与写作用域

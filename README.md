@@ -9,19 +9,20 @@
 脚本注册的菜单命令。
 
 **当前版本：1.2.1（versionCode 13）**  
-**安装包：** [dist/mwi-shell-1.2.1.apk](dist/mwi-shell-1.2.1.apk) · Android 8.0+ · 约 7.0 MB（7,328,676 字节）  
+**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.2.1.apk` · Android 8.0+ · 约 7.0 MB（7,328,676 字节）  
 **SHA-256：** `fe6d2983f27601dcc440579e625bb5edd24f4cbb680c5d8dd3ea82b052f50430`
 
-校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录还有调试包
-[dist/mwi-shell-1.2.1-debug.apk](dist/mwi-shell-1.2.1-debug.apk)（8,838,182 字节，SHA-256
-`315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`，允许 WebView DevTools）。
-旧版安装包保留在 `dist/`，升级请使用 1.2.1。1.2.0 是已被取代的 FAIL 中间版，不要安装；
-1.1.6 仅包含长按不复制的热修复。
+校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录的调试包
+`dist/mwi-shell-1.2.1-debug.apk`（8,838,182 字节，SHA-256
+`315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`，允许 WebView DevTools）
+和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；升级请使用 1.2.1。
+1.2.0 是已被取代的 FAIL 中间版，不要安装；1.1.6 仅包含长按不复制的热修复。
 
 ## 安装与首次使用
 
-1. 把 `dist/mwi-shell-1.2.1.apk` 传到手机，用文件管理器打开，允许“安装未知应用”后安装。也可以用
-   `adb install -r dist/mwi-shell-1.2.1.apk`。已安装旧版时可以直接覆盖安装，数据和登录状态保留。
+1. 先在本地按「验证与开发」的从源码构建步骤生成 `dist/mwi-shell-1.2.1.apk`。把该 APK 传到手机，
+   用文件管理器打开，允许“安装未知应用”后安装。也可以用 `adb install -r dist/mwi-shell-1.2.1.apk`。
+   已安装旧版时可以直接覆盖安装，数据和登录状态保留。
 2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层只显示
    “正在准备内置脚本…”，把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
    初始化失败，可以点“重试”再次初始化，或“仍然进入游戏”（脚本可能不可用）。
@@ -237,7 +238,8 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 ## 验证与开发
 
-`qa/REPORT.md` 记录最初的逐项验收与实测证据。**1.2.1 的最终 QA 验收结论为 PASS**，详见
+`qa/REPORT.md` 记录最初的逐项验收与实测证据。`qa/` 下的报告与脚本保留在仓库中；`qa/evidence/`
+仅本机保留、不入库（详见 [qa/README.md](qa/README.md)）。**1.2.1 的最终 QA 验收结论为 PASS**，详见
 [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
 release 冷启动实测）。1.2.0 的验收为 **FAIL**：内置 MWITools 的 2,104,117 B 正文整行读取超过
 Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWITools 没有运行；
@@ -279,6 +281,8 @@ tools/build.sh test      # JUnit + Node 测试
 tools/build.sh debug     # 生成 dist/mwi-shell-1.2.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
 tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.2.1.apk
 ```
+
+`dist/` 是本地构建输出，已 gitignore、不入库。
 
 主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、长按 guard、
 顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /

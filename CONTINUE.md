@@ -1,7 +1,8 @@
 # 在新电脑上继续开发
 
-公开仓库不含签名材料（`keystore/` 与 `tools/signing.properties` 已 gitignore）。克隆后按本文
-准备环境；构建 release 前需要先从私有备份恢复签名材料，见 [tools/SIGNING.md](tools/SIGNING.md)。
+公开仓库不含签名材料（`keystore/` 与 `tools/signing.properties` 已 gitignore）；`dist/` 是本地
+构建输出，也已 gitignore、不入库。克隆后按本文准备环境；构建 release 前需要先从私有备份恢复
+签名材料，见 [tools/SIGNING.md](tools/SIGNING.md)。
 
 ## 环境
 
@@ -38,7 +39,7 @@ tools/build.sh debug
 ```
 
 - `tools/build.sh test`：JUnit 单元测试 + Node bootstrap 测试。
-- `tools/build.sh debug`：生成 `dist/mwi-shell-1.1.5-debug.apk`。没有签名材料时用 Android 默认
+- `tools/build.sh debug`：生成 `dist/mwi-shell-1.2.1-debug.apk`。没有签名材料时用 Android 默认
   debug key（不能覆盖已安装的 release 包，签名不同）；有签名材料时与 release 同签名。
 - `local.properties` 不入库；需要时可在本机创建它指向自己的 SDK。
 
@@ -49,7 +50,7 @@ tools/build.sh debug
 
 ```bash
 chmod 600 keystore/mwi-shell-release.jks tools/signing.properties
-tools/build.sh release    # -> dist/mwi-shell-1.1.5.apk
+tools/build.sh release    # -> dist/mwi-shell-1.2.1.apk
 ```
 
 未恢复时 `tools/build.sh release` / `assembleRelease` 会明确报错并列出缺少的文件。签名材料绝不
@@ -80,11 +81,12 @@ tools/emulator.sh boot
 - [tools/SIGNING.md](tools/SIGNING.md)：签名、备份与恢复
 - [tools/EMULATOR.md](tools/EMULATOR.md)：模拟器 / AVD
 - [app/src/test/README.md](app/src/test/README.md)：测试说明
-- [qa/ADDENDUM-1.1.5.md](qa/ADDENDUM-1.1.5.md)：1.1.5 QA 验收记录
+- [qa/README.md](qa/README.md)：QA 文档结构与本地证据说明
+- [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)：1.2.1 QA 验收记录
 - [designs/README.md](designs/README.md)：设计稿
 
 ## 当前状态
 
-- 当前版本 1.1.5（versionCode 10），minSdk 26 / targetSdk 35 / compileSdk 35。
-- 1.1.5 的 QA 验收结论为 PASS（Android 15 / API 35 模拟器、WebView 124、release 冷启动），
-  详见 [qa/ADDENDUM-1.1.5.md](qa/ADDENDUM-1.1.5.md)。各版本 QA 摘要见 README 的「验证与开发」。
+- 当前版本 1.2.1（versionCode 13），minSdk 26 / targetSdk 35 / compileSdk 35。
+- 1.2.1 的 QA 验收结论为 PASS（Android 15 / API 35 模拟器、WebView 124、release 冷启动），
+  详见 [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)。各版本 QA 摘要见 README 的「验证与开发」。

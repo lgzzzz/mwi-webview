@@ -22,3 +22,10 @@ tools/signing.properties
 .DS_Store
 *.db-shm
 *.db-wal
+
+# Local build artifacts and QA acceptance evidence: kept on disk, never committed.
+dist/
+*.apk
+*.aab
+*.apks
+qa/evidence/
