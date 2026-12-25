@@ -13,7 +13,7 @@ local.properties
 
 # Signing material is local-only and must never be committed.
 keystore/
-tools/signing.properties
+keystore.properties
 *.jks
 *.keystore
 
@@ -28,4 +28,4 @@ dist/
 *.apk
 *.aab
 *.apks
-qa/evidence/
+docs/qa/evidence/

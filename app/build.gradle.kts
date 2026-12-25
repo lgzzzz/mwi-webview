@@ -1,0 +1,115 @@
+import java.util.Properties
+
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+val signingPropsFile = rootProject.file("keystore.properties")
+val signingProps = Properties()
+if (signingPropsFile.exists()) {
+    signingPropsFile.inputStream().use { signingProps.load(it) }
+}
+val releaseStoreFile = rootProject.file(signingProps.getProperty("storeFile", "keystore/mwi-shell-release.jks"))
+
+// Signing material is kept out of the public repository. Without it, debug
+// and unit tests fall back to Android's default debug key; release builds
+// fail with an explicit message.
+val missingSigningInputs = mutableListOf<String>()
+if (!signingPropsFile.exists()) {
+    missingSigningInputs += "keystore.properties"
+}
+if (!releaseStoreFile.exists()) {
+    missingSigningInputs += "release keystore $releaseStoreFile"
+}
+if (signingPropsFile.exists()) {
+    if (signingProps.getProperty("storePassword").isNullOrEmpty()) missingSigningInputs += "storePassword"
+    if (signingProps.getProperty("keyAlias").isNullOrEmpty()) missingSigningInputs += "keyAlias"
+    if (signingProps.getProperty("keyPassword").isNullOrEmpty()) missingSigningInputs += "keyPassword"
+}
+val hasReleaseSigning = missingSigningInputs.isEmpty()
+val missingSigningMessage = "Release signing is not configured (missing: ${missingSigningInputs.joinToString(", ")}). " +
+    "Restore keystore/mwi-shell-release.jks and keystore.properties from the private backup; see docs/SIGNING.md."
+
+android {
+    namespace = "com.lgz.mwishell"
+    compileSdk = 35
+    buildToolsVersion = "35.0.0"
+
+    defaultConfig {
+        applicationId = "com.lgz.mwishell"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 13
+        versionName = "1.2.1"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = releaseStoreFile
+                storePassword = signingProps.getProperty("storePassword")
+                keyAlias = signingProps.getProperty("keyAlias")
+                keyPassword = signingProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+            // With the private signing material, use the same key as release
+            // so debug can be installed over release (and vice versa) for
+            // WebView remote debugging / QA. Without it, Android's default
+            // debug signing config is used.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+        release {
+            // Do not minify: @JavascriptInterface methods and the userscript
+            // bridge rely on stable names. Keep shrinking disabled as well.
+            isMinifyEnabled = false
+            isShrinkResources = false
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    // Business source is owned by runtime/engine. Do not let unrelated lint
+    // findings block packaging; `./gradlew lint` can still be run separately.
+    lint {
+        abortOnError = false
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.appcompat)
+    implementation(libs.google.material)
+    implementation(libs.androidx.webkit)
+    implementation(libs.okhttp)
+
+    testImplementation(libs.junit)
+}
+
+// Fail fast with a clear message when the release keystore material is missing.
+tasks.configureEach {
+    if (name == "assembleRelease" || name == "bundleRelease") {
+        doFirst {
+            if (!hasReleaseSigning) {
+                throw GradleException(missingSigningMessage)
+            }
+        }
+    }
+}

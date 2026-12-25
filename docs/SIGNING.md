@@ -1,0 +1,67 @@
+# Release 签名
+
+本仓库是公开仓库，**不包含签名材料**：`keystore/` 与仓库根 `keystore.properties` 都已被
+`.gitignore` 忽略，只保存在私有备份中。不要把它们加入 git。
+
+- Keystore：`keystore/mwi-shell-release.jks`（PKCS12，RSA 4096，alias `mwi-shell`，有效期
+  10000 天）。以后的版本必须用同一把钥匙签名才能直接覆盖升级。
+- 凭据：仓库根 `keystore.properties`（0600，已 gitignore）：
+
+  ```
+  storeFile=keystore/mwi-shell-release.jks
+  storePassword=...
+  keyAlias=mwi-shell
+  keyPassword=...
+  ```
+
+  字段示例见 [keystore.properties.example](../keystore.properties.example)。`app/build.gradle.kts`
+  在配置阶段读取它，为 `signingConfigs.release` 提供取值；debug 也复用同一 signingConfig
+  （`setWebContentsDebuggingEnabled`
+  是 runtime 根据 `BuildConfig.DEBUG` 设的），所以 debug / release 可互相覆盖安装。
+
+- 证书指纹 SHA-256：
+  `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`
+  （CN=MWI Shell, O=lgz, C=CN）。
+- 未启用 minify（`minifyEnabled false`、`shrinkResources false`）；`proguard-rules.pro` 里仍保留
+  `@JavascriptInterface` 与 engine 类的 keep 规则，供以后开启 R8 时使用。
+
+## 没有签名材料时
+
+- `tools/build.sh test` 与 `tools/build.sh debug` 可以继续运行：debug 使用 Android 默认 debug 签名，
+  签名与 release 不同，不能覆盖已安装的 release 包。
+- `tools/build.sh release` 与 `assembleRelease` / `bundleRelease` 会抛出 GradleException，明确提示
+  缺少的签名文件并指向本文档。
+- `tools/verify.sh` 校验的是上面的 release 证书指纹；用 debug key 签名的 APK 会显示 MISMATCH。
+
+## 从私有备份恢复
+
+把 `mwi-shell-release.jks` 放到 `keystore/mwi-shell-release.jks`，把 `keystore.properties` 放到
+仓库根目录，并限制权限：
+
+```bash
+chmod 600 keystore/mwi-shell-release.jks keystore.properties
+```
+
+两者缺一不可，且不要提交到仓库。
+
+## 备份（强烈建议）
+
+把 `keystore/mwi-shell-release.jks` 与仓库根 `keystore.properties` 一起复制到安全位置；两者缺一不可。
+
+## 验证
+
+```bash
+source tools/android-env.sh
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.2.1.apk
+$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.2.1.apk | head -3
+```
+
+## 重新生成（仅当确定要换签名）
+
+```bash
+keytool -genkeypair -keystore keystore/mwi-shell-release.jks -storetype PKCS12 \
+  -alias mwi-shell -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=MWI Shell, OU=Personal, O=lgz, L=Shanghai, ST=Shanghai, C=CN"
+```
+
+（换钥匙后旧安装无法直接覆盖升级，除非卸载重装。）

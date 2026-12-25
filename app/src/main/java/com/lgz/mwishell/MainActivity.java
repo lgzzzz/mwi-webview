@@ -119,7 +119,7 @@ public final class MainActivity extends AppCompatActivity
 
     private static final String TAG = "MwiMain";
 
-    /** Fixed game URL (see ARCHITECTURE.md). */
+    /** Fixed game URL (see docs/ARCHITECTURE.md). */
     public static final String GAME_URL =
             "https://www.milkywayidle.com/game?characterId=681769";
 

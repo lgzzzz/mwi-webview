@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build mwi-shell. Defaults to a signed release APK copied to dist/
-# (requires the private signing material; see tools/SIGNING.md).
+# (requires the private signing material; see docs/SIGNING.md).
 #
 # Usage:
 #   tools/build.sh                # assembleRelease -> dist/mwi-shell-<versionName>.apk
@@ -19,10 +19,15 @@ MODE="${1:-release}"
 shift || true
 GRADLE_ARGS=(--console=plain --no-daemon)
 
-# Output names follow versionName in app/build.gradle.
-APP_VERSION="$(sed -n "s/^[[:space:]]*versionName[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" app/build.gradle | head -1)"
+# Output names follow versionName in app/build.gradle.kts.
+BUILD_FILE="app/build.gradle.kts"
+if [ ! -f "$BUILD_FILE" ]; then
+  echo "Cannot read versionName: $BUILD_FILE not found" >&2
+  exit 1
+fi
+APP_VERSION="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$BUILD_FILE" | head -1)"
 if [ -z "$APP_VERSION" ]; then
-  echo "Cannot read versionName from app/build.gradle" >&2
+  echo "Cannot read versionName from $BUILD_FILE" >&2
   exit 1
 fi
 APK_RELEASE="dist/mwi-shell-${APP_VERSION}.apk"

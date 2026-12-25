@@ -1,6 +1,6 @@
 # 银河奶牛放置 · Android WebView 壳
 
-**源码仓库：** <https://github.com/lgzzzz/mwi-webview-app>
+**源码仓库：** <https://github.com/lgzzzz/mwi-webview>
 
 这是一个个人使用的非官方安卓壳：打开应用就会加载
 `https://www.milkywayidle.com/game?characterId=681769`，切到其他应用或息屏后页面继续运行，
@@ -56,7 +56,7 @@
   安全区时随 S 增长，安全区已计入、不会再叠加一次。底部安全区不参与这个空隙。
 - **更多**菜单八项：检查脚本更新 / 脚本菜单 / 保活状态与电池优化 / 顶部安全区 / 底部安全区 /
   下拉触发区 / 退出游戏 / 关于。
-- 设计稿：[下拉操作区设计板](designs/pulldown-actions-v1-board.png)、[designs/README.md](designs/README.md)。
+- 设计稿：[下拉操作区设计板](docs/designs/pulldown-actions-v1-board.png)、[docs/designs/README.md](docs/designs/README.md)。
 
 ## 顶部安全区
 
@@ -68,8 +68,8 @@
   0dp 时画面回到屏幕最上沿，可能被屏幕圆角或挖孔遮挡。
 - 顶部与底部安全区互相独立；顶部 S 计入下拉展开空隙 `max(164dp, S + 116dp)`，不会与它叠加；
   底部安全区不参与这个空隙。
-- 设计稿：[顶部安全区设计板](designs/top-safe-area-v1-board.png)、[设置面板单图](designs/top-safe-area-v1-sheet.png)、
-  [designs/TOP-SAFE-AREA.md](designs/TOP-SAFE-AREA.md)。
+- 设计稿：[顶部安全区设计板](docs/designs/top-safe-area-v1-board.png)、[设置面板单图](docs/designs/top-safe-area-v1-sheet.png)、
+  [docs/designs/TOP-SAFE-AREA.md](docs/designs/TOP-SAFE-AREA.md)。
 
 ## 底部安全区与系统导航栏
 
@@ -126,7 +126,7 @@ hammer 2.0.8、expr-eval 2.0.2）。首次启动时引擎把内置脚本同步�
 从旧版升级时，如果内置脚本及其依赖的内容指纹（`bundle_hash`）变了，新内置的正文会覆盖已安装
 的脚本；未变化的脚本不重写。**启用开关、脚本顺序，以及 GM 存储、购物车、战斗历史等本地数据
 都会保留**。因此脚本要更新，只能安装带新版内置脚本的新 APK；应用内不会下载或替换脚本。
-完整的 `@updateURL` 目录和实现见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+完整的 `@updateURL` 目录和实现见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。应用不会替用户停用它，脚本管理顶部
 会显示这条提示；需要时可以自行关掉其中一个。所有脚本共用页面、会 hook 游戏网络请求，并可能访问
@@ -230,25 +230,26 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
   现象）。把系统切到深色主题或改用系统手势导航后图标显示正常。应用内 Material sheet / 对话框打开
   时由它们自己的窗口绘制导航栏，图标可读。
 - 应用不提供应用自身的自动更新。以后拿到新 APK 时，用同一签名覆盖安装即可；签名材料
-  （`keystore/mwi-shell-release.jks` 与 `tools/signing.properties`）不在公开仓库中，必须保存在
+  （`keystore/mwi-shell-release.jks` 与仓库根 `keystore.properties`）不在公开仓库中，必须保存在
   私有备份里，否则无法覆盖升级（只能卸载重装，游戏登录和本地脚本数据会丢）。见
-  [tools/SIGNING.md](tools/SIGNING.md)。
+  [docs/SIGNING.md](docs/SIGNING.md)。
 - 本应用与 Milky Way Idle 官方无关。游戏自身更新可能导致脚本失效或样式异常；这类问题先看
   脚本管理里的错误信息，或暂时关闭对应脚本；脚本本身更新需等包含新版内置脚本的 APK。
 
 ## 验证与开发
 
-`qa/REPORT.md` 记录最初的逐项验收与实测证据。`qa/` 下的报告与脚本保留在仓库中；`qa/evidence/`
-仅本机保留、不入库（详见 [qa/README.md](qa/README.md)）。**1.2.1 的最终 QA 验收结论为 PASS**，详见
-[qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
+`docs/qa/REPORT.md` 记录最初的逐项验收与实测证据。`docs/qa/` 下的报告与脚本保留在仓库中；
+`docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
+**1.2.1 的最终 QA 验收结论为 PASS**，详见
+[docs/qa/ADDENDUM-1.2.1.md](docs/qa/ADDENDUM-1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
 release 冷启动实测）。1.2.0 的验收为 **FAIL**：内置 MWITools 的 2,104,117 B 正文整行读取超过
 Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWITools 没有运行；
-1.2.1 改为分块读取后通过（[qa/ADDENDUM-1.2.0.md](qa/ADDENDUM-1.2.0.md)，仅作 FAIL 历史）。
-更早的历史：[qa/ADDENDUM-1.1.6.md](qa/ADDENDUM-1.1.6.md)（长按 guard，PASS）、
-[qa/ADDENDUM-1.1.5.md](qa/ADDENDUM-1.1.5.md)（PASS）、
-[qa/ADDENDUM-1.1.4.md](qa/ADDENDUM-1.1.4.md)（FAIL）、
-[qa/ADDENDUM-1.1.3.md](qa/ADDENDUM-1.1.3.md)（PASS），更早见
-[qa/ADDENDUM-1.0.3.md](qa/ADDENDUM-1.0.3.md)。
+1.2.1 改为分块读取后通过（[docs/qa/ADDENDUM-1.2.0.md](docs/qa/ADDENDUM-1.2.0.md)，仅作 FAIL 历史）。
+更早的历史：[docs/qa/ADDENDUM-1.1.6.md](docs/qa/ADDENDUM-1.1.6.md)（长按 guard，PASS）、
+[docs/qa/ADDENDUM-1.1.5.md](docs/qa/ADDENDUM-1.1.5.md)（PASS）、
+[docs/qa/ADDENDUM-1.1.4.md](docs/qa/ADDENDUM-1.1.4.md)（FAIL）、
+[docs/qa/ADDENDUM-1.1.3.md](docs/qa/ADDENDUM-1.1.3.md)（PASS），更早见
+[docs/qa/ADDENDUM-1.0.3.md](docs/qa/ADDENDUM-1.0.3.md)。
 
 1.2.1 的本轮验证覆盖：全新数据 + 飞行模式离线 seed（seed 6 个，恢复网络后 6 脚本全
 start/ok）、seed 幂等；1.1.6→1.2.1 升级 seed 写入 6 个脚本，sunny 的停用状态保留，
@@ -263,7 +264,7 @@ WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归�
 tools/build.sh test   # JUnit 45 项 + Node bootstrap 16 项
 ```
 
-1.2.1 未验证 / 残余风险（详见 [1.2.1 QA 报告](qa/ADDENDUM-1.2.1.md)）：**未登录真实游戏**，
+1.2.1 未验证 / 残余风险（详见 [1.2.1 QA 报告](docs/qa/ADDENDUM-1.2.1.md)）：**未登录真实游戏**，
 未登录首页没有 `.GamePage_*` DOM，`#mwitools-procurement-host` 不会挂载（character-scope），
 真实 React 游戏 DOM、真实 WebSocket 战斗消息下的归因与 DPS 汇总未验证（harness 是 jsdom +
 合成向量）；30 分钟后台定时检查 / 跨进程去重未实测；seed 失败路径只在 JUnit 覆盖；三键导航
@@ -271,18 +272,22 @@ tools/build.sh test   # JUnit 45 项 + Node bootstrap 16 项
 未判定为回归。更早的后台计时保持（1.1.3）、1.1.5 的安全区端点和 Android 版本/ROM 覆盖等
 未测项以对应历史 QA 报告为准。
 
-从源码构建（新电脑的环境准备见 [CONTINUE.md](CONTINUE.md)；原始开发机工具链见
-[tools/BUILD.md](tools/BUILD.md)）：
+从源码构建（新电脑的环境准备见 [docs/CONTINUE.md](docs/CONTINUE.md)；原始开发机工具链见
+[docs/BUILD.md](docs/BUILD.md)）：
 
 ```sh
-cd mwi-shell
+git clone https://github.com/lgzzzz/mwi-webview.git mwi-webview
+cd mwi-webview
 source tools/android-env.sh
 tools/build.sh test      # JUnit + Node 测试
 tools/build.sh debug     # 生成 dist/mwi-shell-1.2.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
 tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.2.1.apk
 ```
 
-`dist/` 是本地构建输出，已 gitignore、不入库。
+`dist/` 是本地构建输出，已 gitignore、不入库。构建 release 前，先从私有备份恢复
+`keystore/mwi-shell-release.jks` 与仓库根 `keystore.properties`，并执行
+`chmod 600 keystore/mwi-shell-release.jks keystore.properties`；字段示例见
+`keystore.properties.example`，说明见 [docs/SIGNING.md](docs/SIGNING.md)。
 
 主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、长按 guard、
 顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
@@ -290,7 +295,15 @@ tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shel
 是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、metadata 版本检查（`MetaUpdateChecker`）、
 GM 兼容层和注入；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
 `require-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在
-`app/src/test/`。设计约定和接口见 [ARCHITECTURE.md](ARCHITECTURE.md)，设计稿在
-[designs/](designs/README.md)，DPS 归因规则见 [docs/DPS-ATTRIBUTION.md](docs/DPS-ATTRIBUTION.md)。
-签名信息见 [tools/SIGNING.md](tools/SIGNING.md)，模拟器用法见 [tools/EMULATOR.md](tools/EMULATOR.md)；
-新电脑从 [CONTINUE.md](CONTINUE.md) 开始。
+`app/src/test/`。
+
+仓库结构：`docs/` 存放架构、构建、签名、模拟器、测试、DPS 归因、设计稿与 QA 文档（索引见
+[docs/README.md](docs/README.md)）；`tools/` 是环境（`tools/android-env.sh`）、构建
+（`tools/build.sh`）、产物校验（`tools/verify.sh`）和模拟器（`tools/emulator.sh`）脚本；
+`gradle/libs.versions.toml` 集中管理依赖版本，`app/build.gradle.kts` 是应用构建脚本。变更记录见
+[CHANGELOG.md](CHANGELOG.md)。
+
+设计约定和接口见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，设计稿在
+[docs/designs/](docs/designs/README.md)，DPS 归因规则见 [docs/DPS-ATTRIBUTION.md](docs/DPS-ATTRIBUTION.md)。
+签名信息见 [docs/SIGNING.md](docs/SIGNING.md)，模拟器用法见 [docs/EMULATOR.md](docs/EMULATOR.md)，
+测试说明见 [docs/TESTING.md](docs/TESTING.md)；新电脑从 [docs/CONTINUE.md](docs/CONTINUE.md) 开始。

@@ -1,0 +1,112 @@
+# 构建与工具链（builder）
+
+原始开发机为 macOS arm64，工具链不在源码目录（`/Users/lz/Desktop/lgz/`）。本文记录当时本机的
+路径与命令；新电脑所需的环境、克隆后的验证步骤见 [CONTINUE.md](CONTINUE.md)。
+
+## 路径
+
+下表是原始开发机（当时本机）的路径；其他电脑把这些位置换成本机的工具链路径。
+
+| 东西 | 原始开发机路径 |
+|---|---|
+| JDK | `/Users/lz/Library/Java/JavaVirtualMachines/corretto-21.0.12/Contents/Home`（Corretto 21，编译 Java 17） |
+| Android SDK (`ANDROID_HOME`) | `/Users/lz/Desktop/lgz/android-sdk` |
+| cmdline-tools | `.../android-sdk/cmdline-tools/latest`（sdkmanager / avdmanager） |
+| platform-tools (adb) | `.../android-sdk/platform-tools/adb` |
+| platforms | `.../android-sdk/platforms/android-35` |
+| build-tools | `.../android-sdk/build-tools/35.0.0`（apksigner / aapt2 / zipalign） |
+| emulator | `.../android-sdk/emulator/emulator`（37.3.10） |
+| system image | `.../android-sdk/system-images/android-35/google_apis/arm64-v8a` |
+| Gradle 8.9 | `/Users/lz/Desktop/lgz/gradle-8.9`（也可以直接用仓库的 wrapper） |
+| Gradle 缓存 (`GRADLE_USER_HOME`) | `/Users/lz/Desktop/lgz/gradle-home` |
+| AVD (`ANDROID_AVD_HOME`) | `/Users/lz/Desktop/lgz/avd`，名字 `mwi_api35` |
+| Android 用户目录 | `/Users/lz/Desktop/lgz/android-user-home` |
+| 临时日志 | `${TMPDIR:-/tmp}/mwi-build/logs/`（`MWI_EMU_LOG_DIR` 可覆盖） |
+
+`tools/android-env.sh` 优先保留调用者已设置的 `JAVA_HOME`、`ANDROID_HOME` / `ANDROID_SDK_ROOT`、
+`GRADLE_USER_HOME`、`ANDROID_AVD_HOME` 等；上表的原始开发机路径仅在目录确实存在时作为 fallback。
+**每次构建前先 source**（`tools/build.sh` 会自动 source）：
+
+```bash
+cd mwi-webview
+source tools/android-env.sh
+```
+
+## 构建（推荐直接跑脚本，脚本会 source 环境）
+
+`dist/` 是本地构建输出目录，已 gitignore、不入库；`dist/mwi-shell-*.apk`、`dist/SHA256SUMS` 等都是
+本地产物，克隆仓库后不存在，APK 需用下面的命令重新构建。
+
+```bash
+tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.2.1.apk（已签名 + apksigner verify + sha256）
+tools/build.sh debug     # -> dist/mwi-shell-1.2.1-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
+tools/build.sh test      # testDebugUnitTest（JUnit4）+ node --test app/src/test/js/*.test.mjs
+tools/build.sh clean
+tools/verify.sh          # 校验 dist 中各 APK 的签名、zipalign、包信息，并打印 sha256（证书按 release 指纹比对）
+```
+
+等价的直接命令（必须先 source 环境）：
+
+```bash
+source tools/android-env.sh
+./gradlew --console=plain --no-daemon assembleRelease
+./gradlew --console=plain --no-daemon assembleDebug
+./gradlew --console=plain --no-daemon testDebugUnitTest
+```
+
+- AGP 8.7.3 + Gradle 8.9（wrapper `distributionUrl` 指向
+  `https://mirrors.cloud.tencent.com/gradle/gradle-8.9-bin.zip`；原始开发机访问官方源很慢，
+  因此用镜像 URL 生成）。
+- `local.properties` 在原始开发机写 `sdk.dir=/Users/lz/Desktop/lgz/android-sdk`（本机；不入库）。
+  新电脑不需要提交它：可以依赖 `tools/android-env.sh` 导出的 `ANDROID_HOME`，或在本机创建
+  `local.properties` 指向自己的 SDK。
+- 若遇到 build-cache 的 RClass output 错误（并发构建时偶发），加 `--no-build-cache`；
+  `tools/build.sh test` 已带。
+- `minifyEnabled false`、`shrinkResources false`：不混淆 `@JavascriptInterface` / engine 类。
+  `app/proguard-rules.pro` 预置了 keep 规则，将来开启 R8 也不会剥离桥方法。
+- 依赖（版本集中在 `gradle/libs.versions.toml`）：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、
+  okhttp 4.12.0；test junit 4.13.2。
+- `buildFeatures.buildConfig true`。
+- 有私有签名材料时，debug 与 release 都用 `keystore/mwi-shell-release.jks` 签名，可互相覆盖安装；
+  没有时 debug 使用 Android 默认 debug key，release 明确报错（见 [SIGNING.md](SIGNING.md)）。
+
+## 签名
+
+签名材料不在公开仓库中，只从私有备份恢复：`keystore/mwi-shell-release.jks`（PKCS12，RSA 4096，
+10000 天，alias `mwi-shell`）+ 仓库根 `keystore.properties`（`storeFile/storePassword/keyAlias/keyPassword`，
+600 权限；示例见 `keystore.properties.example`）。恢复后执行
+`chmod 600 keystore/mwi-shell-release.jks keystore.properties`。
+**两者一起保存在私有备份里，丢失后无法以同一签名升级**。证书 SHA-256：
+`a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`。
+详见 [SIGNING.md](SIGNING.md)。
+
+## 模拟器
+
+见 [EMULATOR.md](EMULATOR.md)。AVD `mwi_api35` 不在仓库中，新电脑需要按那里的说明自建。摘要：
+
+```bash
+source tools/android-env.sh
+tools/emulator.sh start    # headless 启动 mwi_api35（已处理 HOME/TMPDIR）
+tools/emulator.sh boot     # 等 sys.boot_completed=1
+adb -s emulator-5554 install -r dist/mwi-shell-1.2.1-debug.apk
+adb -s emulator-5554 shell am start -n com.lgz.mwishell/.MainActivity
+tools/emulator.sh stop
+```
+
+## 产物校验
+
+- `dist/mwi-shell-<versionName>.apk` / `dist/mwi-shell-<versionName>-debug.apk`
+  （当前 1.2.1；`tools/build.sh` 从 `app/build.gradle.kts` 的 `versionName` 自动取名）。
+- 当前 1.2.1：package `com.lgz.mwishell`，versionCode 13 / versionName 1.2.1，
+  minSdk 26 / targetSdk 35 / compileSdk 35，application-label `银河奶牛放置`。
+- 每次 `tools/build.sh release|debug` 打印实际文件与 sha256；`tools/verify.sh`
+  默认校验 `dist/` 下全部 APK（当前版本排前）。
+- 1.2.0 起 APK 内置 6 个用户脚本与 require 正文（不再只有 `mwi-bootstrap.js`）：
+  `assets/scripts/*.user.js`（6 个）、`assets/scripts/requires/**`（5 个库文件）、
+  `assets/scripts/require-map.txt`（6 个 URL → 5 份正文），以及 `assets/mwi-bootstrap.js`。
+  解压后 assets 与 `app/src/main/assets/` 逐字节一致；MWITools 为
+  2,104,117 B / sha256 `98520cf08a1ea603daaab5280630a5ffe85d28edd99a258fc174abf0832aac04`。
+
+`dist/SHA256SUMS`（本地产物，不入库）记录当前版本的 sha256（旧版本产物可保留在本地 `dist/`，但不列入）。
+
+1.2.0（versionCode 12）是 CursorWindow 溢出的 FAIL 中间版（MWITools 2.1MB 整行读取崩溃）；1.2.1 / versionCode 13 起 `ScriptStore.loadCode/loadRequires` 用 length + substr 分块（256K chars）读取，`CursorWindowChunkingGuardTest` 守卫。

@@ -19,7 +19,7 @@ import androidx.core.app.NotificationManagerCompat;
 /**
  * Notification channels, ids and builders shared by the runtime and the engine.
  *
- * <p>Channel and id conventions (see ARCHITECTURE.md):</p>
+ * <p>Channel and id conventions (see docs/ARCHITECTURE.md):</p>
  * <ul>
  *     <li>{@code mwi_keepalive}: low importance, ongoing foreground notification (id 1001)</li>
  *     <li>{@code mwi_updates}: default importance, script upgrade notification (id 1002)</li>

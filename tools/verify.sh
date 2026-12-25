@@ -9,6 +9,18 @@ source "$ROOT_DIR/tools/android-env.sh"
 BT="$ANDROID_HOME/build-tools/35.0.0"
 EXPECTED_CERT="a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8"
 
+# Current version (from app/build.gradle.kts), used to order the default APK list.
+BUILD_FILE="$ROOT_DIR/app/build.gradle.kts"
+if [ ! -f "$BUILD_FILE" ]; then
+  echo "Cannot read versionName: $BUILD_FILE not found" >&2
+  exit 1
+fi
+CUR_VERSION="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "$BUILD_FILE" | head -1)"
+if [ -z "$CUR_VERSION" ]; then
+  echo "Cannot read versionName from $BUILD_FILE" >&2
+  exit 1
+fi
+
 if [ "$#" -gt 0 ]; then
   APKS=("$@")
 else
@@ -17,21 +29,18 @@ else
   for f in "$ROOT_DIR"/dist/mwi-shell-*.apk; do
     [ -f "$f" ] && APKS+=("$f")
   done
-  # Put the current version (from app/build.gradle) first for readability.
-  CUR_VERSION="$(sed -n "s/^[[:space:]]*versionName[[:space:]]*['\"]\([^'\"]*\)['\"].*/\1/p" "$ROOT_DIR/app/build.gradle" | head -1)"
-  if [ -n "$CUR_VERSION" ]; then
-    ORDERED=()
-    for f in "$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}.apk" "$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}-debug.apk"; do
-      [ -f "$f" ] && ORDERED+=("$f")
-    done
-    for f in "${APKS[@]}"; do
-      case "$f" in
-        "$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}.apk"|"$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}-debug.apk") ;;
-        *) ORDERED+=("$f") ;;
-      esac
-    done
-    APKS=("${ORDERED[@]}")
-  fi
+  # Put the current version first for readability.
+  ORDERED=()
+  for f in "$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}.apk" "$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}-debug.apk"; do
+    [ -f "$f" ] && ORDERED+=("$f")
+  done
+  for f in "${APKS[@]}"; do
+    case "$f" in
+      "$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}.apk"|"$ROOT_DIR/dist/mwi-shell-${CUR_VERSION}-debug.apk") ;;
+      *) ORDERED+=("$f") ;;
+    esac
+  done
+  APKS=("${ORDERED[@]}")
 fi
 
 rc=0

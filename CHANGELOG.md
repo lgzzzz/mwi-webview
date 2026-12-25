@@ -1,0 +1,202 @@
+# 变更记录
+
+本文件记录银河奶牛放置 Android WebView 壳的用户可见变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，按版本倒序排列。文档索引见 [docs/README.md](docs/README.md)，各版本的验收记录见 [docs/qa/README.md](docs/qa/README.md)。
+
+版本标题中的日期取自对应的 QA 验收记录；QA 记录未给出日期的中间版本只写版本号。QA 结论为 FAIL 的中间版本已被后续版本取代，不应安装。
+
+## [Unreleased]
+
+### 变更
+
+- 仓库整理为 Android Studio 标准工程结构：Gradle 构建脚本迁移为 Kotlin DSL（`*.gradle.kts`），依赖与插件版本集中到 `gradle/libs.versions.toml`；应用版本保持 1.2.1 / versionCode 13。
+- 文档归拢到 `docs/`：架构、构建、签名、模拟器、测试、DPS 归因与设计稿；QA 文档与脚本移入 `docs/qa/`。
+- 签名配置改读仓库根目录的 `keystore.properties`（已忽略），并提供 `keystore.properties.example` 示例；签名材料仍为 `keystore/mwi-shell-release.jks`。
+- 新增 `.editorconfig` 与 `.gitattributes` 的 Kotlin DSL / Kotlin 脚本规则，统一缩进、换行与行尾空白。
+- 新增 GitHub Actions Android CI：在 push 到 `main` 与 pull request 时运行单元测试、Node bootstrap 测试并构建、上传 debug APK。
+- GitHub 仓库改名为 [lgzzzz/mwi-webview](https://github.com/lgzzzz/mwi-webview)；本地工程目录名与 APK 文件名保持不变。
+
+## [1.2.1] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.2.1](docs/qa/ADDENDUM-1.2.1.md)
+
+### 修复
+
+- 修复 1.2.0 的 MWITools 加载 FAIL：`ScriptStore.loadCode/loadRequires` 改用分块 `substr` 读取，绕过 Android CursorWindow 约 2 MB 的表行上限，不再抛出 `SQLiteBlobTooBigException`。
+- 全新数据与 1.1.6→1.2.1 升级两条路径都达到 `boot scripts=6`，MWITools 为 `start` → `ok`（v26.4.25）；QA 结论 PASS（versionCode 13）。
+
+### 验证
+
+- 飞行模式下可用本地 seed 离线写入 6 个脚本，恢复网络后重试成功；seed 幂等，1.1.6→1.2.1 升级保留 sunny 的停用状态与 427 项 `script_values`。
+- 版本检查「仅提醒」通过：1002 通知无 action、点击不 reload、同批去重、无更新时取消通知、检查失败不改动已安装脚本。
+- 回归通过：长按 guard、暗色、顶部/底部安全区、下拉触发区、8 项菜单、静默通知 / FGS、onNewIntent reload、双 BACK 退出、release 冷启动；JUnit 45 项、Node bootstrap 16 项通过。
+- 已知限制：未登录真实游戏 / 真实战斗 DOM；DPS 挂载与归因仅用 jsdom + 合成向量（S1–S15、G1–G6）验证，30 分钟后台定时检查等未实测。
+
+## [1.2.0] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.2.0](docs/qa/ADDENDUM-1.2.0.md)
+
+### 新增
+
+- 6 个脚本与 5 份 `@require` 依赖内置进 APK：首次启动由本地 SQLite 种子直接写入，不再联网下载脚本；升级时覆盖指纹变化的内置脚本，保留启用开关、脚本顺序与 GM 存储等本地数据。
+- 新增内置修改版 MWITools 26.4.25：DPS 入口改为战斗标签页的便签卡；去除浮窗标题、语言切换与复制按钮；走势图与 DPS 等模式互斥；空购物车隐藏入口。
+- DPS 面板显示总 DPS / 总伤害 / 用时与按 source 汇总的技能分项；为血刃斩 DoT（`dot:/abilities/maim`）与君王剑格挡反击（`parry`）补充保守归因，用 S1–S15、G1–G6 合成向量验证。
+
+### 变更
+
+- 版本检查改为「只提醒」：只请求 metadata 并比较版本，不下载正文或 `@require`、不写脚本、不自动升级；更新通知 1002 无 action，点击不会 reload 页面；同批去重，无更新时取消旧通知，检查失败不改动已安装脚本。
+
+### 已知问题
+
+- QA 结论 FAIL（versionCode 12），已被 1.2.1 取代：内置 MWITools 正文 2,104,117 B 超过 Android CursorWindow 约 2 MB 上限，`SQLiteBlobTooBigException` 使 MWITools 未运行。请安装 1.2.1。
+
+## [1.1.6] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.1.6](docs/qa/ADDENDUM-1.1.6.md)
+
+### 新增
+
+- 主 WebView 非输入区域长按不再选中文本，也不出现选择手柄、复制工具栏或上下文菜单；输入框、`textarea`、`contenteditable` 保留系统选择、复制与粘贴。
+- 长按 guard 通过注入 CSS 与 capture 阶段拦截 `selectstart` / `contextmenu` / `dragstart` 实现；仅作用于主 WebView 的文档，不影响 JS prompt / alert / confirm 与 native 对话框。
+
+### 说明
+
+- QA 结论 PASS（versionCode 11）；用注入 `user-select:text` 的加强对照确认 guard 生效，1.1.5 的暗色、导航栏、安全区、下拉触发区与 8 项菜单回归通过。
+- 已知限制：模拟器未登录首页本身为 `user-select:none`，未能直接复现原问题；登录后游戏内文本未验证；popup WebView 与 iframe 未处理。
+
+## [1.1.5] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.1.5](docs/qa/ADDENDUM-1.1.5.md)
+
+### 变更
+
+- 应用固定使用暗色主题，不随系统浅色 / 深色变化；移除主题设置入口与主题切换（菜单 8 项，无主题入口）。
+- 1.1.4 FAIL 后续处理：不再判断系统主题，恢复系统默认导航栏处理；「浅色系统主题 + 三键导航」图标对比度 1.87:1 记为平台限制，不作为 FAIL。
+
+### 验证
+
+- 下拉触发区完整验收：24–240dp（默认 96dp），仅页面在顶部且手势起点在带内时触发，带外不拦截交互；设置独立持久化。
+- 底部安全区与导航栏：系统导航栏始终可见、状态栏隐藏；自动适配在手势模式约 24dp、三键模式约 48dp，手动范围 24–120dp（三键下限 48dp）；顶部安全区支持 0–120dp 与自动 48dp。
+- QA 结论 PASS（versionCode 10）；暗色各表面、8 项菜单、脚本弹窗、静默通知 / FGS、双 BACK 与 onNewIntent reload 回归通过。
+
+## [1.1.4] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.1.4](docs/qa/ADDENDUM-1.1.4.md)
+
+### 新增
+
+- 底部安全区与系统导航栏保留：状态栏仍隐藏，导航栏始终可见；页面底边位于导航栏上方。自动值取导航栏高度、底部圆角与挖孔的最大值（手势约 24dp、三键约 48dp），手动可调至 120dp。
+- 新增下拉触发区：从游戏页面顶部（顶部安全区下方）起算、全宽，高度 24–240dp（默认 96dp）；仅页面在顶部且手势起点在带内才展开，带外不拦截网页交互。
+- 「更多」菜单增至 8 项，新增底部安全区与下拉触发区。
+
+### 已知问题
+
+- QA 结论 FAIL（versionCode 9），已被 1.1.5 取代：浅色系统主题 + 三键导航时，导航栏图标对比度仅 1.87:1（深色系统主题为 10.32:1），底部按键难以辨认。请勿安装。
+- 下拉触发区在本轮未及完整验收，1.1.5 补测通过。
+
+## [1.1.3] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.1.3](docs/qa/ADDENDUM-1.1.3.md)
+
+### 新增
+
+- 极简静默保活通知：渠道 `mwi_keepalive_silent`「后台运行」，请求 `IMPORTANCE_MIN`（前台服务运行期间系统以 LOW 呈现），无声音、振动、角标与亮灯，通知无 action；旧「后台保活」渠道删除。
+- 顶部安全区：0–120dp 可调，默认自动适配（模拟器推荐 48dp），独立保存并在重启后保持。
+- 页面顶部下拉操作区：页面到顶并下拉超过约 72dp 后展开，提供「重新载入 / 脚本管理 / 更多」三枚 56dp 按钮；识别游戏内部滚动容器，未到顶不触发。
+- 脚本管理弹窗重做：自定义 Dialog、整行可点切换开关、列表可滚到底、三按钮「重新载入 / 关闭 / 检查版本」等宽等距；开关改动即时保存，重新载入后生效。
+
+### 说明
+
+- QA 结论 PASS（versionCode 8）；1.1.0–1.1.2 的 FAIL 在该版本修复并复验。
+
+## [1.1.2]
+
+QA 记录：[ADDENDUM-1.1.3 的迭代历史](docs/qa/ADDENDUM-1.1.3.md)
+
+### 修复
+
+- 修复未到顶误触（versionCode 7）：`atTop` 探测纳入游戏内部滚动容器（`div.App_app__3vFLV`）、`elementFromPoint` 祖先链与 deep scan，滚动未到顶时下拉不再拦截正常滚动。
+
+### 已知问题
+
+- 脚本管理弹窗三按钮不等宽等距（旧 AlertDialog ButtonBar）；1.1.3 重做弹窗后取代 1.1.2。
+- 用户反馈的「开关关不掉 / 最后一项被裁切」在 1.1.2 的模拟器未能复现；1.1.3 仍按反馈做了防御性修复。
+
+## [1.1.1]
+
+QA 记录：[ADDENDUM-1.1.3 的迭代历史](docs/qa/ADDENDUM-1.1.3.md)
+
+### 修复
+
+- 修复 1.1.0 下拉不触发（versionCode 6）：首载 / 重载 `onPageFinished` 后自动上报 atTop，手势改回 `onIntercept` 版本。
+
+### 已知问题
+
+- 页面在内部滚动容器中滚动时 `window.scrollY` 恒为 0，`atTop` 始终为 true，导致未到顶时下拉仍展开并拦截正常滚动；1.1.2 修复并取代 1.1.1。
+
+## [1.1.0]
+
+QA 记录：[ADDENDUM-1.1.3 的迭代历史](docs/qa/ADDENDUM-1.1.3.md)
+
+### 新增
+
+- 新增页面顶部下拉操作区（重新载入 / 脚本管理 / 更多）、0–120dp 顶部安全区与极简静默保活通知。
+- 1.1.x 布局去掉 MaterialToolbar 常驻底栏，主界面不再显示 48dp 底部工具栏。
+
+### 已知问题
+
+- QA 发现下拉不触发：`AT_TOP_PROBE_JS` 初始不报（`last` 门控 / 初始 true 没上报）；versionCode 5，已被 1.1.1 取代。
+
+## [1.0.3] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.0.3](docs/qa/ADDENDUM-1.0.3.md)
+
+### 修复
+
+- 修复 1.0.2 顶部 128px 留白：WebView 与加载层从屏幕 y=0 开始，顶部不再有空白带。
+
+### 变更
+
+- 状态栏与导航栏隐藏（沉浸式全屏）；从屏幕上 / 下边缘滑动可临时唤出系统栏，约 4 秒后自动隐藏。
+- 底部只有 3 个图标（重新载入 / 脚本管理 / 更多），高 48dp，无顶部标题；「更多」菜单 5 项：检查脚本更新 / 脚本菜单 / 保活状态与电池优化 / 退出游戏 / 关于。
+- QA 结论 PASS（versionCode 4）；覆盖安装保留旧数据与脚本（6/6），但未重跑 1.0.0 的后台保活、退出、更新通知等全套验证。
+
+## [1.0.2]
+
+QA 记录：[ADDENDUM-1.0.3（仅作历史参考）](docs/qa/ADDENDUM-1.0.3.md)
+
+### 新增
+
+- 界面改版为底部 3 图标工具栏（重新载入 / 脚本管理 / 更多）与沉浸式全屏；versionCode 3。
+
+### 已知问题
+
+- 页面顶部仍保留 128px 留白（`web_container` [0,128][1080,2274]）；1.0.3 已修复并取代 1.0.2。
+
+## [1.0.1] - 2026-12-24
+
+QA 验收：[ADDENDUM-1.0.1](docs/qa/ADDENDUM-1.0.1.md)
+
+### 变更
+
+- 顶部工具栏移除「银河奶牛放置」标题与「保活运行中 · 建议关闭电池优化」两行文字，只保留 3 个图标（重新载入 / 脚本管理 / 更多）。
+
+### 说明
+
+- QA 结论 PASS（versionCode 2）；覆盖安装保留旧数据与脚本（6/6）；3 个图标的功能仍然可用。
+- QA 的 `apk_static_check.mjs` 改为从 `app/build.gradle` 读取版本号（当时的非产品修复；重组后对应 `app/build.gradle.kts`）。
+
+## [1.0.0] - 2026-12-24
+
+QA 验收：[REPORT](docs/qa/REPORT.md)
+
+### 新增
+
+- 首个可用版本（versionCode 1）：Android WebView 壳加载固定游戏 URL，前台服务 + `PARTIAL_WAKE_LOCK` / `WifiLock` 保持页面运行；切到其他应用或息屏后页面保持可见、计时继续且不重载。
+- 首次启动从来源下载 6 个油猴脚本与 `@require` 依赖，校验 SHA-256 后写入本地 SQLite；内置 GM 兼容层，默认全部启用，脚本管理支持开关、版本检查与重新载入后生效。
+- 版本更新流程：发现新版本时发通知 1002（带「重新载入」action），允许用户点击重载应用新脚本；`onNewIntent` reload、双 BACK 退出、最近任务划掉退出、通知退出等生命周期路径可用。
+- 应用操作入口：重载、脚本管理、更多菜单（检查脚本更新 / 脚本菜单 / 保活状态与电池优化 / 退出游戏 / 关于）；Android 13+ 首次启动申请通知权限。
+
+### 说明
+
+- QA 全套报告结论 PASS；自动测试 JUnit 22 项、Node bootstrap 16 项、`source_audit.mjs` 66/66、6 个真实脚本 wrapper 编译 6/6。
+- 已知限制：仅 Android 15 / API 35 / WebView 124 模拟器实测；未登录真实游戏账号；30 分钟后台定时检查、旋转 / 分屏、renderer 崩溃恢复、断网首次下载失败路径等未实测。

@@ -5,7 +5,7 @@
 # Caller-provided values win (JAVA_HOME, ANDROID_HOME, ANDROID_SDK_ROOT,
 # ANDROID_AVD_HOME, ANDROID_USER_HOME, GRADLE_USER_HOME, GRADLE_HOME, MWI_AVD).
 # Paths from the original development machine are used only as fallbacks and
-# only when they exist. New-machine prerequisites: see CONTINUE.md.
+# only when they exist. New-machine prerequisites: see docs/CONTINUE.md.
 
 # JDK 17+ (original machine: Corretto 21; Java sources compile at level 17).
 if [ -z "${JAVA_HOME:-}" ]; then
@@ -22,7 +22,7 @@ if [ -z "${JAVA_HOME:-}" ]; then
 fi
 if [ -n "${JAVA_HOME:-}" ] && [ ! -d "$JAVA_HOME" ]; then
   echo "mwi-shell: JAVA_HOME does not exist: $JAVA_HOME" >&2
-  echo "mwi-shell: set JAVA_HOME to a JDK 17+ installation (see CONTINUE.md)." >&2
+  echo "mwi-shell: set JAVA_HOME to a JDK 17+ installation (see docs/CONTINUE.md)." >&2
   return 1
 fi
 if [ -z "${JAVA_HOME:-}" ]; then
@@ -30,7 +30,7 @@ if [ -z "${JAVA_HOME:-}" ]; then
     echo "mwi-shell: JAVA_HOME is not set; using java from PATH (JDK 17+ required)." >&2
   else
     echo "mwi-shell: JAVA_HOME is not set and java was not found." >&2
-    echo "mwi-shell: install JDK 17+ and set JAVA_HOME (see CONTINUE.md)." >&2
+    echo "mwi-shell: install JDK 17+ and set JAVA_HOME (see docs/CONTINUE.md)." >&2
     return 1
   fi
 fi
@@ -47,12 +47,12 @@ if [ -z "${ANDROID_HOME:-}" ] && [ -d "/Users/lz/Desktop/lgz/android-sdk" ]; the
 fi
 if [ -z "${ANDROID_HOME:-}" ]; then
   echo "mwi-shell: Android SDK not found. Set ANDROID_HOME (or ANDROID_SDK_ROOT) to an Android SDK with" >&2
-  echo "mwi-shell: platform 35, build-tools 35.0.0 and platform-tools; see CONTINUE.md." >&2
+  echo "mwi-shell: platform 35, build-tools 35.0.0 and platform-tools; see docs/CONTINUE.md." >&2
   return 1
 fi
 if [ ! -d "$ANDROID_HOME" ]; then
   echo "mwi-shell: ANDROID_HOME does not exist: $ANDROID_HOME" >&2
-  echo "mwi-shell: set ANDROID_HOME (or ANDROID_SDK_ROOT) to an Android SDK; see CONTINUE.md." >&2
+  echo "mwi-shell: set ANDROID_HOME (or ANDROID_SDK_ROOT) to an Android SDK; see docs/CONTINUE.md." >&2
   return 1
 fi
 _mwi_missing_sdk=""
@@ -63,7 +63,7 @@ for _mwi_part in platforms/android-35 build-tools/35.0.0 platform-tools; do
 done
 if [ -n "$_mwi_missing_sdk" ]; then
   echo "mwi-shell: Android SDK at $ANDROID_HOME is missing: $_mwi_missing_sdk" >&2
-  echo "mwi-shell: install those packages with sdkmanager (see CONTINUE.md), or set ANDROID_HOME to a complete SDK." >&2
+  echo "mwi-shell: install those packages with sdkmanager (see docs/CONTINUE.md), or set ANDROID_HOME to a complete SDK." >&2
   unset _mwi_part _mwi_missing_sdk
   return 1
 fi
@@ -110,5 +110,5 @@ if [ -n "${GRADLE_HOME:-}" ]; then _mwi_prepend_path "$GRADLE_HOME/bin"; fi
 unset -f _mwi_prepend_path
 export PATH
 
-# Default AVD name; create it as described in tools/EMULATOR.md or override MWI_AVD.
+# Default AVD name; create it as described in docs/EMULATOR.md or override MWI_AVD.
 export MWI_AVD="${MWI_AVD:-mwi_api35}"
