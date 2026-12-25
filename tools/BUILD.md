@@ -35,8 +35,8 @@ source tools/android-env.sh
 ## 构建（推荐直接跑脚本，脚本会 source 环境）
 
 ```bash
-tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.1.5.apk（已签名 + apksigner verify + sha256）
-tools/build.sh debug     # -> dist/mwi-shell-1.1.5-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
+tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.2.1.apk（已签名 + apksigner verify + sha256）
+tools/build.sh debug     # -> dist/mwi-shell-1.2.1-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
 tools/build.sh test      # testDebugUnitTest（JUnit4）+ node --test app/src/test/js/*.test.mjs
 tools/build.sh clean
 tools/verify.sh          # 校验 dist 中各 APK 的签名、zipalign、包信息，并打印 sha256（证书按 release 指纹比对）
@@ -82,7 +82,7 @@ source tools/android-env.sh
 source tools/android-env.sh
 tools/emulator.sh start    # headless 启动 mwi_api35（已处理 HOME/TMPDIR）
 tools/emulator.sh boot     # 等 sys.boot_completed=1
-adb -s emulator-5554 install -r dist/mwi-shell-1.1.5-debug.apk
+adb -s emulator-5554 install -r dist/mwi-shell-1.2.1-debug.apk
 adb -s emulator-5554 shell am start -n com.lgz.mwishell/.MainActivity
 tools/emulator.sh stop
 ```
@@ -90,10 +90,17 @@ tools/emulator.sh stop
 ## 产物校验
 
 - `dist/mwi-shell-<versionName>.apk` / `dist/mwi-shell-<versionName>-debug.apk`
-  （当前 1.1.5；`tools/build.sh` 从 `app/build.gradle` 的 `versionName` 自动取名）。
-- 当前 1.1.5：package `com.lgz.mwishell`，versionCode 10 / versionName 1.1.5，
+  （当前 1.2.1；`tools/build.sh` 从 `app/build.gradle` 的 `versionName` 自动取名）。
+- 当前 1.2.1：package `com.lgz.mwishell`，versionCode 13 / versionName 1.2.1，
   minSdk 26 / targetSdk 35 / compileSdk 35，application-label `银河奶牛放置`。
 - 每次 `tools/build.sh release|debug` 打印实际文件与 sha256；`tools/verify.sh`
   默认校验 `dist/` 下全部 APK（当前版本排前）。
+- 1.2.0 起 APK 内置 6 个用户脚本与 require 正文（不再只有 `mwi-bootstrap.js`）：
+  `assets/scripts/*.user.js`（6 个）、`assets/scripts/requires/**`（5 个库文件）、
+  `assets/scripts/require-map.txt`（6 个 URL → 5 份正文），以及 `assets/mwi-bootstrap.js`。
+  解压后 assets 与 `app/src/main/assets/` 逐字节一致；MWITools 为
+  2,104,117 B / sha256 `98520cf08a1ea603daaab5280630a5ffe85d28edd99a258fc174abf0832aac04`。
 
-`dist/SHA256SUMS` 记录当前版本的 sha256（旧的 1.0.0 产物可保留在 dist/，但不列入）。
+`dist/SHA256SUMS` 记录当前版本的 sha256（旧版本产物可保留在 dist/，但不列入）。
+
+1.2.0（versionCode 12）是 CursorWindow 溢出的 FAIL 中间版（MWITools 2.1MB 整行读取崩溃）；1.2.1 / versionCode 13 起 `ScriptStore.loadCode/loadRequires` 用 length + substr 分块（256K chars）读取，`CursorWindowChunkingGuardTest` 守卫。

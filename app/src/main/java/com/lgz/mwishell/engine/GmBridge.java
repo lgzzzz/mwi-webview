@@ -146,7 +146,7 @@ final class GmBridge {
     public String getScriptIndex() {
         JSONArray arr = new JSONArray();
         try {
-            for (ScriptStore.Row r : store.loadEnabledInstalled()) {
+            for (ScriptRow r : store.loadEnabledInstalled()) {
                 JSONObject o = new JSONObject();
                 o.put("id", r.id);
                 o.put("name", nz(r.name));
@@ -178,7 +178,7 @@ final class GmBridge {
         if (!known(scriptId)) {
             return "{}";
         }
-        ScriptStore.Row row;
+        ScriptRow row;
         try {
             row = store.loadMeta(scriptId);
         } catch (Exception e) {
@@ -192,14 +192,14 @@ final class GmBridge {
         if (code == null) {
             return "{}";
         }
-        List<ScriptStore.RequireRow> requires = store.loadRequires(scriptId);
+        List<RequireRow> requires = store.loadRequires(scriptId);
         StringBuilder sb = new StringBuilder(code.length() + 1024);
         sb.append("{\"code\":").append(JSONObject.quote(code)).append(",\"requires\":[");
         for (int i = 0; i < requires.size(); i++) {
             if (i > 0) {
                 sb.append(',');
             }
-            ScriptStore.RequireRow q = requires.get(i);
+            RequireRow q = requires.get(i);
             sb.append("{\"url\":").append(JSONObject.quote(nz(q.url)))
                     .append(",\"code\":").append(JSONObject.quote(nz(q.code))).append('}');
         }

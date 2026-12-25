@@ -10,7 +10,6 @@ import androidx.webkit.ScriptHandler;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -42,6 +41,12 @@ import okhttp3.ResponseBody;
  * bootstrap calls the synchronous {@code __mwiShellHost} JavaScript interface to obtain the
  * enabled-script index and then each script body in turn. Script bodies never pass through
  * the document-start script argument.</p>
+ *
+ * <p>1.2.0: the six scripts and their {@code @require} bodies are bundled in
+ * {@code assets/scripts/} and seeded into the SQLite store from the constructor
+ * ({@link #seedBuiltins()}), so the app works offline on first start. {@link #refresh}
+ * only checks source metadata and reports newer versions through
+ * {@link RefreshResult#availableUpdates}; it never downloads or applies script code.</p>
  */
 public final class UserscriptEngine {
 
@@ -77,6 +82,8 @@ public final class UserscriptEngine {
     private boolean bridgeInstalled;
     private ScriptHandler docStartHandler;
     private volatile String bootstrap;
+    /** Last seed failure summary (null when the bundled scripts are all in place). */
+    private volatile String seedError;
 
     private static final class PendingRefresh {
         final boolean checkUpdates;
@@ -105,6 +112,60 @@ public final class UserscriptEngine {
                 .retryOnConnectionFailure(true)
                 .build();
         this.bridge = new GmBridge(appContext, webView, store, http);
+        // 1.2.0: the scripts are bundled in the APK. Seed them synchronously so
+        // hasInstalledScripts()/hasReadyScripts() are already true before install()/loadUrl.
+        seedBuiltins();
+    }
+
+    // ------------------------------------------------------------------ builtin seed
+
+    /**
+     * Ensures the six scripts bundled in {@code assets/scripts/} are installed in the
+     * SQLite store (offline). This already happens in the constructor; the method is
+     * exposed for a retry after a failed seed and is idempotent.
+     *
+     * <p>If the SHA-256 fingerprint of the bundled bundle (script + requires) differs from
+     * what is stored, the bundled code/meta/requires replace the stored ones. The
+     * {@code enabled} flag, script order and all GM values are preserved.</p>
+     *
+     * @return true when all six bundled scripts are installed after this call.
+     */
+    public boolean seedBuiltins() {
+        try {
+            BuiltinSeeder.Result r = BuiltinSeeder.seed(
+                    ScriptCatalog.SOURCES, this::readAssetText, store);
+            if (!r.written.isEmpty()) {
+                Log.i(TAG, "seed builtins written=" + r.written + " unchanged=" + r.unchanged);
+            }
+            if (!r.errors.isEmpty()) {
+                seedError = r.summary();
+                Log.w(TAG, "seed builtins failed: " + seedError);
+                return false;
+            }
+            seedError = null;
+            return true;
+        } catch (Throwable t) {
+            seedError = ErrorText.describe(t);
+            Log.w(TAG, "seed builtins threw", t);
+            return false;
+        }
+    }
+
+    /** Last seed failure summary, or null when seeding succeeded. */
+    public String getSeedError() {
+        return seedError;
+    }
+
+    private String readAssetText(String assetPath) throws IOException {
+        try (InputStream in = appContext.getAssets().open(assetPath)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     // ------------------------------------------------------------------ install / inject
@@ -195,14 +256,8 @@ public final class UserscriptEngine {
             if (bootstrap != null) {
                 return bootstrap;
             }
-            try (InputStream in = appContext.getAssets().open(BOOTSTRAP_ASSET)) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) >= 0) {
-                    out.write(buf, 0, n);
-                }
-                bootstrap = new String(out.toByteArray(), StandardCharsets.UTF_8);
+            try {
+                bootstrap = readAssetText(BOOTSTRAP_ASSET);
                 return bootstrap;
             } catch (IOException e) {
                 Log.e(TAG, "bootstrap asset " + BOOTSTRAP_ASSET + " missing", e);
@@ -222,9 +277,9 @@ public final class UserscriptEngine {
     }
 
     public List<ScriptRecord> getRecords() {
-        Map<String, ScriptStore.Row> rows = new HashMap<>();
+        Map<String, ScriptRow> rows = new HashMap<>();
         try {
-            for (ScriptStore.Row r : store.loadAllMeta()) {
+            for (ScriptRow r : store.loadAllMeta()) {
                 rows.put(r.id, r);
             }
         } catch (Throwable t) {
@@ -232,7 +287,7 @@ public final class UserscriptEngine {
         }
         List<ScriptRecord> out = new ArrayList<>(ScriptCatalog.SOURCES.size());
         for (ScriptCatalog.Source s : ScriptCatalog.SOURCES) {
-            ScriptStore.Row r = rows.get(s.id);
+            ScriptRow r = rows.get(s.id);
             ScriptRecord rec = new ScriptRecord();
             rec.id = s.id;
             rec.name = r != null && notEmpty(r.name) ? r.name : s.name;
@@ -321,10 +376,19 @@ public final class UserscriptEngine {
     // ------------------------------------------------------------------ refresh
 
     /**
-     * Pulls metadata (when {@code checkUpdates}) and installs missing / upgraded scripts in
-     * the background. The callback is always invoked on the main thread. Concurrent calls
-     * are coalesced into the in-flight run and receive the same result. Failures are
-     * reported in {@link RefreshResult#errors}; this method never throws to the caller.
+     * Checks source metadata in the background (1.2.0: notification-only).
+     *
+     * <p>With {@code checkUpdates == true} each source's {@code @updateURL} is fetched and
+     * its {@code @version} compared with the bundled/installed version. Newer versions are
+     * reported in {@link RefreshResult#availableUpdates}; {@link RefreshResult#updated}
+     * and {@link RefreshResult#installed} always stay empty. No script body or
+     * {@code @require} is downloaded and no installed script is modified. With
+     * {@code checkUpdates == false} no network request is made; the result only carries
+     * the current {@code ready} count.</p>
+     *
+     * <p>The callback is always invoked on the main thread. Concurrent calls are coalesced
+     * into the in-flight run and receive the same result. Failures are reported in
+     * {@link RefreshResult#errors}; this method never throws to the caller.</p>
      */
     public void refresh(boolean checkUpdates, Consumer<RefreshResult> cb) {
         if (cb == null) {
@@ -354,17 +418,24 @@ public final class UserscriptEngine {
     }
 
     private void runRefresh(PendingRefresh job) {
-        RefreshResult result = new RefreshResult();
+        RefreshResult result;
         try {
-            doRefresh(job.checkUpdates, result);
+            // 1.2.0: metadata-only check. MetaUpdateChecker has no save-install path and
+            // never fetches the @downloadURL / @require endpoints.
+            result = MetaUpdateChecker.check(job.checkUpdates, store, this::httpGet);
         } catch (Throwable t) {
             Log.w(TAG, "refresh failed", t);
-            result.errors.add("刷新失败: " + describe(t));
+            result = new RefreshResult();
+            result.errors.add("刷新失败: " + ErrorText.describe(t));
+            try {
+                result.ready = store.countReady();
+            } catch (Throwable ignored) {
+            }
         }
-        try {
-            result.ready = store.countReady();
-        } catch (Throwable t) {
-            Log.w(TAG, "countReady failed", t);
+        if (!result.availableUpdates.isEmpty()) {
+            for (AvailableUpdate u : result.availableUpdates) {
+                Log.i(TAG, "update-available " + u);
+            }
         }
         deliver(job, result);
     }
@@ -388,96 +459,6 @@ public final class UserscriptEngine {
         });
     }
 
-    private void doRefresh(boolean checkUpdates, RefreshResult result) {
-        List<ScriptStore.Row> rows = store.loadAllMeta();
-        Map<String, ScriptStore.Row> byId = new HashMap<>();
-        for (ScriptStore.Row r : rows) {
-            byId.put(r.id, r);
-        }
-        for (int i = 0; i < ScriptCatalog.SOURCES.size(); i++) {
-            ScriptCatalog.Source src = ScriptCatalog.SOURCES.get(i);
-            ScriptStore.Row cur = byId.get(src.id);
-            boolean wasInstalled = cur != null && cur.installed;
-            long now = System.currentTimeMillis();
-            String label = cur != null && notEmpty(cur.name) ? cur.name : src.name;
-            if (wasInstalled && !checkUpdates) {
-                continue;
-            }
-            try {
-                String metaUrl = cur != null && notEmpty(cur.updateUrl) ? cur.updateUrl : src.updateUrl;
-                String metaText = httpGet(metaUrl);
-                ScriptMeta meta = MetaParser.parse(metaText);
-                String followUpdate = notEmpty(meta.updateUrl) ? meta.updateUrl : metaUrl;
-                String followDownload = notEmpty(meta.downloadUrl)
-                        ? meta.downloadUrl
-                        : (cur != null && notEmpty(cur.downloadUrl) ? cur.downloadUrl : src.downloadUrl);
-                boolean need = !wasInstalled
-                        || VersionComparator.compare(meta.version, cur.version) > 0;
-                if (!need) {
-                    store.recordCheck(src.id, now, null, followUpdate, followDownload);
-                    Log.i(TAG, "check " + src.id + " up-to-date v" + cur.version);
-                    continue;
-                }
-                String code = httpGet(followDownload);
-                ScriptMeta codeMeta = MetaParser.parse(code);
-                if (wasInstalled && VersionComparator.compare(codeMeta.version, cur.version) <= 0) {
-                    // The download endpoint did not return anything newer; keep what we have.
-                    store.recordCheck(src.id, now, null, followUpdate, followDownload);
-                    Log.i(TAG, "check " + src.id + " download not newer (v" + codeMeta.version
-                            + " <= v" + cur.version + "), keeping installed copy");
-                    continue;
-                }
-                List<ScriptStore.RequireRow> requires = new ArrayList<>();
-                for (RequireSpec spec : codeMeta.requires) {
-                    String reqCode = httpGet(spec.url);
-                    if (spec.sha256Base64 != null
-                            && !HashUtil.verifySha256Base64(
-                            reqCode.getBytes(StandardCharsets.UTF_8), spec.sha256Base64)) {
-                        throw new IOException("@require SHA-256 校验失败: " + spec.url);
-                    }
-                    requires.add(new ScriptStore.RequireRow(spec.url, reqCode));
-                }
-                ScriptStore.Row nr = new ScriptStore.Row();
-                nr.id = src.id;
-                nr.ord = cur != null ? cur.ord : i;
-                nr.name = codeMeta.name;
-                nr.version = codeMeta.version;
-                nr.description = codeMeta.description;
-                nr.author = codeMeta.author;
-                nr.namespace = codeMeta.namespace;
-                nr.runAt = codeMeta.runAt;
-                nr.icon = codeMeta.icon;
-                nr.license = codeMeta.license;
-                nr.homepage = codeMeta.homepage;
-                nr.supportUrl = codeMeta.supportUrl;
-                nr.updateUrl = notEmpty(codeMeta.updateUrl) ? codeMeta.updateUrl : followUpdate;
-                nr.downloadUrl = notEmpty(codeMeta.downloadUrl) ? codeMeta.downloadUrl : followDownload;
-                nr.grantJson = toJsonArray(codeMeta.grants);
-                nr.matchJson = toJsonArray(codeMeta.matches);
-                nr.metaText = codeMeta.metaText;
-                nr.code = code;
-                nr.lastCheckedAt = now;
-                store.saveInstalled(nr, requires);
-                String display = notEmpty(codeMeta.name) ? codeMeta.name : label;
-                if (wasInstalled) {
-                    result.updated.add(display);
-                } else {
-                    result.installed.add(display);
-                }
-                Log.i(TAG, (wasInstalled ? "upgraded " : "installed ") + src.id
-                        + " v" + codeMeta.version + " requires=" + requires.size());
-            } catch (Throwable t) {
-                String msg = describe(t);
-                result.errors.add(label + ": " + msg);
-                Log.w(TAG, "refresh-failed " + src.id + ": " + msg, t);
-                try {
-                    store.recordCheck(src.id, now, msg, null, null);
-                } catch (Throwable ignored) {
-                }
-            }
-        }
-    }
-
     private String httpGet(String url) throws IOException {
         Request request = new Request.Builder()
                 .url(url)
@@ -496,26 +477,6 @@ public final class UserscriptEngine {
             }
             return body.string();
         }
-    }
-
-    private static String toJsonArray(List<String> values) {
-        JSONArray arr = new JSONArray();
-        for (String v : values) {
-            arr.put(v);
-        }
-        return arr.toString();
-    }
-
-    private static String describe(Throwable t) {
-        String m = t.getMessage();
-        String cls = t.getClass().getSimpleName();
-        if (m == null || m.isEmpty()) {
-            return cls;
-        }
-        if (t instanceof IllegalArgumentException) {
-            return m;
-        }
-        return m + " (" + cls + ")";
     }
 
     private static boolean notEmpty(String s) {

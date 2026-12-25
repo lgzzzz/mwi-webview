@@ -7,9 +7,9 @@
 - 启动后直接打开固定地址
   `https://www.milkywayidle.com/game?characterId=681769`。
 - 应用切到后台后，页面与 WebView 保持运行，直到用户明确退出。
-- 不把附件里的 6 个油猴脚本正文打进 APK。首次启动从脚本头中的来源站拉取，
-  之后检查版本、下载新版并通知用户。
-- 提供开启/停用脚本、检查更新、重新加载、脚本菜单、保活状态、顶部/底部安全区、下拉触发区等入口。
+- 6 个油猴脚本正文和 `@require` 依赖内置在 APK 的 `assets/scripts/` 中，首次启动离线写入
+  SQLite；版本检查只比较远端 metadata 并提醒，不下载正文、不写脚本、不自动升级。
+- 提供开启/停用脚本、检查脚本版本、重新加载、脚本菜单、保活状态、顶部/底部安全区、下拉触发区等入口。
 
 ## 固定参数
 
@@ -18,13 +18,15 @@
 - applicationId / namespace：`com.lgz.mwishell`
 - 应用名：`银河奶牛放置`
 - minSdk 26，compileSdk 35，targetSdk 35
-- versionCode 10，versionName `1.1.5`
+- versionCode 13，versionName `1.2.1`
 - Java 17 源码级别；Java/Kotlin 均可但请保持 Java 为主，避免额外插件。
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
 - 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`
-- 当前最终 APK：`mwi-shell/dist/mwi-shell-1.1.5.apk`（5,223,572 B；SHA-256
-  `5ec3026a35525c5ce8364ff01b7a26452aaf73d124243425f65727bb1db9e04f`）
+- 当前最终 APK：`mwi-shell/dist/mwi-shell-1.2.1.apk`（7,328,676 B；SHA-256
+  `fe6d2983f27601dcc440579e625bb5edd24f4cbb680c5d8dd3ea82b052f50430`）
+- 调试包：`mwi-shell/dist/mwi-shell-1.2.1-debug.apk`（8,838,182 B；SHA-256
+  `315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`）
 
 ## 工作分工与写作用域
 
@@ -41,25 +43,57 @@
 [CONTINUE.md](CONTINUE.md)。临时文件/日志放系统临时目录（原始开发机为 `/private/tmp/`）。
 签名材料只保存在私有备份中，不提交；见 [tools/SIGNING.md](tools/SIGNING.md)。
 
-## 脚本来源目录（只含 URL，不含脚本正文）
+## 内置脚本资产与来源目录
 
-顺序即启用/运行顺序。meta URL 用附件头里的 `@updateURL`；首次拿到的 meta 里若给出更新后的
-`@updateURL`/`@downloadURL`，以后用新 URL。`@name`/`@version` 从来源响应动态解析。
+`app/src/main/assets/scripts/` 是脚本正文的唯一来源：
 
-| id | 名称 | updateUrl | downloadUrl |
-|---|---|---|---|
-| `edible` | [银河奶牛]食用工具 | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/499963/%5B%E9%93%B6%E6%B2%B3%E5%A5%B6%E7%89%9B%5D%E9%A3%9F%E7%94%A8%E5%B7%A5%E5%85%B7.meta.js | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/499963/%5B%E9%93%B6%E6%B2%B3%E5%A5%B6%E7%89%9B%5D%E9%A3%9F%E7%94%A8%E5%B7%A5%E5%85%B7.user.js |
-| `labyrinth` | 迷宫胜率计算器 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/566829/%E8%BF%B7%E5%AE%AB%E8%83%9C%E7%8E%87%E8%AE%A1%E7%AE%97%E5%99%A8.meta.js | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/566829/%E8%BF%B7%E5%AE%AB%E8%83%9C%E7%8E%87%E8%AE%A1%E7%AE%97%E5%99%A8.user.js |
-| `combat-bridge` | 新战斗模拟数据助手 | https://mwisim.org/scripts/combat-data-bridge.user.js | https://mwisim.org/scripts/combat-data-bridge.user.js |
-| `mwitools` | MWITools | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/494467/MWITools.meta.js | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/494467/MWITools.user.js |
-| `ranged` | Ranged Way Idle | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/535671/Ranged%20Way%20Idle.meta.js | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/535671/Ranged%20Way%20Idle.user.js |
-| `sunny` | Sunny's MWI 增强 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/577171/Sunny%27s%20MWI%20%E5%A2%9E%E5%BC%BA.meta.js | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/577171/Sunny%27s%20MWI%20%E5%A2%9E%E5%BC%BA.user.js |
+- `<id>.user.js`：6 个脚本，id 顺序为 `edible`、`labyrinth`、`combat-bridge`、`mwitools`、
+  `ranged`、`sunny`，也是启用/注入顺序；
+- `requires/`：5 份 `@require` 正文，目录为 `chartjs-4.3.3`、`chartjs-plugin-zoom-2.0.1`、
+  `expr-eval-2.0.2`、`hammer-2.0.8`、`lz-string-1.5.0`；
+- `require-map.txt`：每行 `@require URL<TAB>asset 相对路径`，`#` 开头为注释。6 条 URL 映射到
+  5 份正文：两处 lz-string URL 共用 `requires/lz-string-1.5.0/lz-string.min.js`。
 
-2026-12-24 检查到的线上版本（仅用于验证，不写死为已安装）：
-食用工具 0.515、迷宫 1.6.8、新战斗 1.2.20、MWITools 26.4.25、Ranged 8.22、Sunny 2.0.19。
+内置版本：食用工具 0.515、迷宫 1.6.8、新战斗 1.2.20、MWITools 26.4.25（内置修改版）、
+Ranged Way Idle 8.22、Sunny's MWI 增强 2.0.19。
+
+`ScriptCatalog.SOURCES` 保留 6 个来源的展示信息与 URL，供 `MetaUpdateChecker` 查 metadata；
+`downloadUrl` 只做字段兼容，从不请求。`updateUrl` 用于版本检查（metadata .meta.js，或
+`combat-bridge` 的完整脚本 URL，只解析其文件头）；若 metadata 里给出新的 `@updateURL`，
+`recordCheck` 会记录供下次检查使用。
+
+| id | 名称 | 内置版本 | updateUrl（仅 metadata） |
+|---|---|---:|---|
+| `edible` | [银河奶牛]食用工具 | 0.515 | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/499963/%5B%E9%93%B6%E6%B2%B3%E5%A5%B6%E7%89%9B%5D%E9%A3%9F%E7%94%A8%E5%B7%A5%E5%85%B7.meta.js |
+| `labyrinth` | 迷宫胜率计算器 | 1.6.8 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/566829/%E8%BF%B7%E5%AE%AB%E8%83%9C%E7%8E%87%E8%AE%A1%E7%AE%97%E5%99%A8.meta.js |
+| `combat-bridge` | 新战斗模拟数据助手 | 1.2.20 | https://mwisim.org/scripts/combat-data-bridge.user.js |
+| `mwitools` | MWITools | 26.4.25（内置修改版） | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/494467/MWITools.meta.js |
+| `ranged` | Ranged Way Idle | 8.22 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/535671/Ranged%20Way%20Idle.meta.js |
+| `sunny` | Sunny's MWI 增强 | 2.0.19 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/577171/Sunny%27s%20MWI%20%E5%A2%9E%E5%BC%BA.meta.js |
 
 Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI 必须展示这条提示，
 但**不要擅自替用户关闭**任何一个脚本，默认 6 个都启用。
+
+## 内置 seed、升级与版本检查
+
+- **seed**：`BuiltinSeeder.seed(ScriptCatalog.SOURCES, assets, store)` 由 `UserscriptEngine`
+  在构造时同步调用（`seedBuiltins()`），发生在 `install()` / `loadUrl` 之前。逐个读取 asset、
+  `MetaParser.parse` 文件头、按 `require-map.txt` 取每个 `@require` 正文；`@require` 带
+  `#sha256-...` 时先用 `HashUtil.verifySha256Base64` 校验，缺 asset 或校验失败记入 `errors`。
+  全程离线。
+- **bundle 指纹**：`BuiltinSeeder.bundleHash(code, requires)` 对固定前缀
+  `mwi-builtin-bundle-v1\n`、脚本 code 和每个 require 的 url/code 做 SHA-256（Base64），
+  写入 `scripts.bundle_hash`。该 id 已 `installed` 且指纹相同 → 不写；首次安装或指纹变化 →
+  写 `code`/meta/`requires`，并沿用原有的 `enabled` 与 `ord`。`script_values` 表从不删除，
+  GM 存储、购物车、战斗历史因此保留；新装脚本 `enabled` 默认 1。
+- **数据库**：`ScriptStore.DB_VERSION = 2`；v1→v2 只执行
+  `ALTER TABLE scripts ADD COLUMN bundle_hash TEXT`，保留 `enabled`、`ord` 和 `script_values`。
+- **大文本读取**：`ScriptStore.loadCode(id)` / `loadRequires(id)` 先用 `length()` 取长度，
+  再以 `substr()` 每次读 256K 字符拼接，避免 `SELECT code` 整行超过 Android CursorWindow
+  （约 2MB）触发 `SQLiteBlobTooBigException`。内置 MWITools 为 2,104,117 B，必须走分块读取。
+- **失败**：`seedBuiltins()` 返回是否六个都装好，错误摘要由 `getSeedError()` 提供；
+  `hasInstalledScripts()` 看是否已有安装成功的脚本。runtime 用这两个接口显示初始化失败并
+  提供“重试 / 仍然进入游戏”；不会改成联网下载。
 
 ## Engine 对外 API（`com.lgz.mwishell.engine`）
 
@@ -73,21 +107,28 @@ public final class ScriptRecord {
     public long lastCheckedAt;
 }
 
+public final class AvailableUpdate {
+    public final String id, name, currentVersion, latestVersion;
+}
+
 public final class RefreshResult {
-    public List<String> updated;    // 已安装且本次升级：用于通知
-    public List<String> installed;  // 首次安装成功
-    public List<String> errors;     // 失败摘要
-    public int ready;               // 当前 enabled && installed 的数量
+    public List<String> updated;          // 1.2.0 起恒为空（保留兼容）
+    public List<String> installed;        // 1.2.0 起恒为空（保留兼容）
+    public List<String> errors;           // 失败摘要
+    public List<AvailableUpdate> availableUpdates; // 远端版本更高的脚本；不自动升级
+    public int ready;                     // 当前 enabled && installed 的数量
 }
 
 public final class UserscriptEngine {
-    public UserscriptEngine(Context context, WebView webView);
-    public boolean install();       // 主线程，loadUrl 前调用；装桥 + addDocumentStartJavaScript
+    public UserscriptEngine(Context context, WebView webView); // 构造时已同步 seed
+    public boolean seedBuiltins();     // 幂等；初始化失败后的本地重试
+    public String getSeedError();      // 最近一次 seed 错误摘要；成功为 null
+    public boolean install();          // 主线程，loadUrl 前调用；装桥 + addDocumentStartJavaScript
     public boolean isDocumentStartSupported();
-    public void injectFallback();   // runtime 在 onPageStarted 调，作为旧 WebView 的降级
-    public boolean hasInstalledScripts(); // 是否至少有一个脚本已下好（不论是否启用）
+    public void injectFallback();      // runtime 在 onPageStarted 调，作为旧 WebView 的降级
+    public boolean hasInstalledScripts(); // 是否至少有一个脚本已写入（不论是否启用）
     public boolean hasReadyScripts();     // 是否至少有一个 enabled && installed
-    public void refresh(boolean checkUpdates, java.util.function.Consumer<RefreshResult> cb);
+    public void refresh(boolean checkUpdates, Consumer<RefreshResult> cb);
     public List<ScriptRecord> getRecords(); // 新列表快照；含 6 条，可被 UI 线程调用
     public void setEnabled(String id, boolean enabled); // 持久化
     public List<MenuCommand> getMenuCommands();
@@ -97,16 +138,19 @@ public final class UserscriptEngine {
 
 - `install()` 负责 `webView.addJavascriptInterface(bridge, "__mwiShellHost")`；
   runtime 不要重复注册。`install()` 必须在 WebView 首次 `loadUrl` 之前调用。
-- `refresh` 在后台线程做网络/磁盘工作，回调切回主线程；异常收进 `errors`，不抛给调用方。
-  `checkUpdates=true` 时先取 6 个 meta（并发/顺序均可），有新版或未安装才下正文和 require；
-  已有较旧版本但新版下载失败时，旧版本必须保留。
-- 首次启动由 runtime 判断 `hasInstalledScripts()`；为 false 时先显示加载层并 `refresh(true)`。
-  有缓存就立刻 loadUrl，再在后台 `refresh(true)`。刷新后**不要自动 reload WebView**。
-- 首次安装成功不进 `updated`（不弹升级通知）；升级才进 `updated`。
+- 构造函数在 `store.ensureCatalog(...)` 后同步 `seedBuiltins()`，所以在 `install()` /
+  `loadUrl` 前 `hasInstalledScripts()` 已反映 seed 结果；seed 成功无需等待网络。
+- `refresh(true)` 调用 `MetaUpdateChecker.check`：只取 6 个来源的 metadata（或脚本头）并比较
+  `@version`，比当前高就放进 `availableUpdates`；只记录检查时间/错误/后续 URL，**不下载
+  `@downloadURL` 或 `@require`，不写脚本，也没有 save-install 入口**。`updated`、`installed`
+  恒为空。`refresh(false)` 不联网，只返回 `ready` 计数（必要时报未安装错误）。
+- `refresh` 在后台线程执行、回调切回主线程；并发调用会合并到同一个进行中的 job；异常收进
+  `errors`，不抛给调用方。刷新后**不要自动 reload WebView**。
 - `getMenuCommands()` 返回 `MenuCommand{ id, scriptId, label }`；命令回调经
-  `invokeMenuCommand(id)` 在页面执行。
-- 菜单命令、脚本错误等由页面运行时注册；页面 reload 后旧命令自然作废。
-- 不要求 engine 直接发系统通知；GM_notification 的实现可调用 runtime 的
+  `invokeMenuCommand(id)` 在页面执行。菜单命令、脚本错误等由页面运行时注册；页面 reload
+  后旧命令自然作废。
+- 不要求 engine 直接发系统通知；版本提醒由 runtime 用 `availableUpdates` 构造；
+  GM_notification 的实现可调用 runtime 的
   `NotificationHelper.showScriptNotification(Context, String scriptId, String title, String text)`。
 
 ## 运行时约定
@@ -131,16 +175,37 @@ public final class UserscriptEngine {
   - `mwi_keepalive_silent`：常驻保活通知，申请 `IMPORTANCE_MIN`（渠道名“后台运行”，FGS 运行期
     系统显示为 LOW）；无声音、无振动、无角标、无亮灯、无 action；旧 `mwi_keepalive` 已删除。
   - `mwi_keepalive_low`：`startForeground` 拒绝 `IMPORTANCE_MIN` 时的 `IMPORTANCE_LOW` 静默兜底。
-  - `mwi_updates`（脚本更新）、`mwi_scripts`（`GM_notification`）：默认重要性，保持不变。
-- 常驻通知 ID：`1001`，无 actions；内容只有应用名与“点击返回游戏”，点击回游戏。更新通知和脚本
-  通知使用其他 ID，避免覆盖常驻通知。
-- MainActivity Intent extra（保留兼容）：`com.lgz.mwishell.RELOAD`（更新通知点击/动作）、
-  `OPEN_SCRIPTS`、`EXIT`；单例/`singleTop` + `onNewIntent` 处理。保活通知本身不再有动作按钮。
+  - `mwi_updates`（脚本版本提醒）、`mwi_scripts`（`GM_notification`）：默认重要性。
+- 常驻通知 ID：`1001`，无 actions；内容只有应用名与“点击返回游戏”，点击回游戏。版本提醒
+  （ID `1002`）和脚本通知使用其他 ID，避免覆盖常驻通知。
+- MainActivity Intent extra（保留兼容）：`com.lgz.mwishell.RELOAD`、`OPEN_SCRIPTS`、`EXIT`；
+  单例/`singleTop` + `onNewIntent` 处理。保活通知没有动作按钮；**版本提醒通知没有任何
+  action，`contentIntent` 只是 `openAppIntent`（不带 `EXTRA_RELOAD`）**，点击只打开应用，
+  不会 reload。
 - `NotificationHelper` 至少提供：
   - `showScriptNotification(Context, String scriptId, String title, String text)`
-  - runtime 自己调用的更新通知/常驻通知辅助方法（含 `buildKeepAliveLowNotification` 兜底）。
-- 首次启动加载层显示“正在从来源站点获取脚本（仅首次需要）”。刷新失败且一个脚本都没装好时：
-  提供“重试 / 仍然进入游戏”。有部分脚本成功时可进入，并用 UI 标出失败原因。
+  - `boolean showUpdateNotification(Context, String text)`：`mwi_updates` 渠道、通知 ID `1002`、
+    无 action、`openAppIntent`、`autoCancel` + BigText；标题 `update_notification_title`
+    “发现脚本新版本”，正文 `update_notification_content`。没有通知权限时返回 `false`，不记已提醒。
+  - `cancelUpdateNotification()` 取消这条通知；`buildKeepAliveLowNotification` 兜底。
+- 版本检查（`App` / `MainActivity`）：启动/回到前台做 10 分钟节流，保活服务每 30 分钟检查，
+  也可以手动点 **更多 → 检查脚本更新** 或脚本管理里的 **检查版本**。`App.finishRefresh(result)`
+  从 `availableUpdates` 生成按 `id@latestVersion` 排序的签名，pref `update_notified_signature`
+  去重：新签名且 `showUpdateNotification` 返回 true 才记下；同一个签名只提醒一次；没有更新且
+  之前提醒过时清空 pref 并 `cancelUpdateNotification()`。`lastCheckStartedAt` 在检查完成时更新。
+- 脚本管理（`MainActivity`）：`availableUpdateVersions` 按脚本 id 记录远端最新版本，行里显示
+  “发现新版本：当前 → 最新（仅提醒，不会自动更新）”；顶部状态用 `scripts_status_updates_found`
+  （发现 N 个脚本有新版本（仅提醒，不会自动更新））、`scripts_status_up_to_date`
+  （所有脚本均为最新版本）、`scripts_status_mixed` / `scripts_check_errors` /
+  `scripts_check_incomplete` 等；检查按钮文案 `scripts_check_update` =“检查版本”。检查失败
+  只显示错误，不改变已安装脚本。
+- 首次启动：`createWebViewAndEngine()` 之后，若 `engine == null` 显示 `engine_init_failed`；
+  否则若 `!engine.hasInstalledScripts()` 就 `showBuiltinSeedFailure(engine.getSeedError())`
+  （`UiMode.FIRST_FETCH_FAILED`，加载层“内置脚本初始化失败”，按钮“重试 / 仍然进入游戏”），
+  否则直接 `loadGameUrl()`。重试走 `retryBuiltinSeed()` → `engine.seedBuiltins()`，成功
+  `loadGameUrl()`，失败仍停在该层；“仍然进入游戏”走 `enterAnyway()`。加载文案
+  `first_run_loading` =“正在准备内置脚本…”。**没有 `startFirstRunFetch`，seed 失败也不联网
+  下载脚本正文**。
 - “退到后台”= Home/切换 App：不调用 `webView.onPause()`、`pauseTimers()`，
   不 `finish()`，不停止前台服务。旋转/分屏等 configChanges 不重建 WebView。
 - 退出：仅 **更多 → 退出游戏**（含确认）/ 连续两次返回键 / 最近任务划掉 /
@@ -183,12 +248,21 @@ public final class UserscriptEngine {
   `__mwiShellHost` 分离），`onPageFinished` 注入，每次 report 都上报；必须同时识别
   window/document 滚动与内部 `overflow-y:auto|scroll` 滚动容器（游戏首页主滚动是内部 div，
   不是 window）。
+- 长按 guard（1.1.6）：`NoTextSelectionGuard.INJECTION_JS` 向**主 WebView** 注入 CSS
+  `*:not(input):not(textarea):not([contenteditable]){user-select:none!important;
+  -webkit-user-select:none!important;-webkit-touch-callout:none!important;}`（input/textarea/
+  `[contenteditable]` 恢复 `text`）以及 document capture 阶段的 `selectstart` / `contextmenu` /
+  `dragstart` 拦截（只对非可编辑 target preventDefault）。注入点在 `MwiWebViewClient` 的
+  `onPageCommitVisible` 与 `onPageFinished`；style id 为 `mwi-shell-no-select-style`，
+  安装标记 `window.__mwiShellLongPressGuardInstalled`。不覆盖 popup、iframe 和 native 对话框；
+  JS prompt/输入框等正常。
 - 脚本管理弹窗（1.1.3）：自定义 Dialog（`Theme.MwiShell.Dialog`；window 宽 `min(屏宽-24dp, 600dp)`、
   高 `min(屏高-64dp, 86%屏高)`）；根 `LinearLayout` + `NestedScrollView`（`height=0dp, weight=1`）
-  占中间剩余高度 + 底部自建 3 个等宽等距 `MaterialButton`（重新载入 / 关闭 / 检查更新）；
-  整行可点 toggle 并保留 switch；状态/重载/Snackbar 逻辑不变。
+  占中间剩余高度 + 底部自建 3 个等宽等距 `MaterialButton`（重新载入 / 关闭 / 检查版本）；
+  整行可点 toggle 并保留 switch；出现可用新版本时行内显示当前 → 最新版本及“仅提醒”文案。
 - 设计依据：`designs/README.md`（下拉操作区）、`designs/TOP-SAFE-AREA.md`（顶部安全区）；设计图
-  为 v1；1.1.4 增加底部安全区与下拉触发区，1.1.5 固定暗色主题；以本文件与 README 为准。
+  为 v1；1.1.4 增加底部安全区与下拉触发区，1.1.5 固定暗色主题，1.1.6 长按 guard，1.2.x 内置脚本、
+  版本只提醒、MWITools DPS 便签卡与归因；以本文件与 README 为准。
 
 ## 注入与 GM 兼容关键点
 
@@ -214,13 +288,48 @@ public final class UserscriptEngine {
   `GM_openInTab` 交系统浏览器；`GM_notification` 走系统通知。
 - @require 的 `#sha256-...` 是 SHA-256 的 Base64；校验不通过不得安装脚本。
 
+## 内置 MWITools 修改与 DPS 归因
+
+`app/src/main/assets/scripts/mwitools.user.js` 是上游 MWITools 26.4.25 加本应用的内置修改，
+版本号仍声明 26.4.25；文件 2,104,117 B，SHA-256
+`98520cf08a1ea603daaab5280630a5ffe85d28edd99a258fc174abf0832aac04`。上游发布新版后要把这些
+修改重放到新版并替换 asset；修改集中在 UI 与 DPS 归因，不新增源码文件。
+
+主要修改点：
+
+- DPS 入口：移除 fixed 的 `#kikimeter-tab-btn`，增加战斗 tab 栏 `Button_dps__custom` 便签卡
+  “DPS”，点击开关 DPS 浮窗（随战斗页重注入）。
+- 浮窗：移除 titleEl、langTab、copyTab；走势图 mainMode 与 DPS / HPS / 承伤 / 命中率 / 调试
+  互斥；`.handle[hidden]` 与 renderShell 购物车在没有 `quantity > 0` 物品时隐藏并关闭 drawer，
+  有物品时恢复。
+- DPS 总计与技能分项：`ViewData.teamSources`（由 `teamBreakdown` 按 source 汇总）；DPS 模式
+  显示 总 DPS / 总伤害 / 用时与按 damage 降序、可滚动的技能分项，保留玩家排行；HPS / 承伤 /
+  命中率 / 走势图不显示。
+- 归因：`DOT_MATCH_TOLERANCE_MS = 1500` 对称窗口；`looseDotTickCandidate`；scheduledDot
+  不再要求没有 monsterActors；guild 新增 `guildDotCasts` timeline；`DamageSources.labels.parry`；
+  `playerParryChance` / `guildParryChance` / `guildDotCasts` 在 reset 点清空；DoT 命中
+  `dot:/abilities/maim`，parry 命中 `parry`。完整规则见
+  [docs/DPS-ATTRIBUTION.md](docs/DPS-ATTRIBUTION.md)。
+
+测试与限制：合成 harness（S1–S15、G1–G6）验证过归因规则；**未登录真实游戏战斗验证**。
+pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得性、同帧 DoT + parry 不能
+精确拆分等边界详见 docs。保留的老行为：同帧直接动作/反射优先，可能过归因。合成 harness
+不随 APK 发布。
+
 ## 构建与验证
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
-- QA 的验收报告在 `qa/REPORT.md`；1.1.3 验收 PASS 见 `qa/ADDENDUM-1.1.3.md`（历史）；1.1.4 FAIL
-  见 `qa/ADDENDUM-1.1.4.md`（历史）；1.1.5 最终验收见 `qa/ADDENDUM-1.1.5.md`（结论 **PASS**）；
-  必须包含实测证据和残余风险。
+- QA 的验收报告在 `qa/REPORT.md`。1.2.1 最终验收 **PASS** 见 `qa/ADDENDUM-1.2.1.md`；1.2.0 为
+  **FAIL** 历史（`qa/ADDENDUM-1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
+  `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
+  各自 `qa/ADDENDUM-*.md`。报告必须包含实测证据和残余风险。
+- 自动测试：JUnit 45 项（含 `CursorWindowChunkingGuardTest` 4 项）+ Node bootstrap 16 项
+  （`tools/build.sh test`）。1.2.1 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
+  `#mwitools-procurement-host` 不挂载（character-scope），真实游戏 DOM / 真实战斗消息下的
+  归因与 DPS 汇总未验证（harness 是 jsdom + 合成向量）；30 分钟后台检查、seed 失败路径等
+  残余风险见报告。
 - 不夸大保活：前台服务 + wakelock + WebView renderer 优先级可大幅降低后台重载/挂起，
   但系统 WebView 的后台计时器节流、厂商省电策略不是应用能绝对保证的。README 要说明，
   并告诉用户在系统设置里允许后台运行/关闭电池优化。
-- 不要把附件里的脚本正文、测试源文件复制到 `app/src/main` 或 APK。
+- 脚本正文只能作为 `app/src/main/assets/scripts/` 的内置资产存在；不要把测试源文件、分析
+  harness 或其它脚本正文复制到 `app/src/main` 或 APK。

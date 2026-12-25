@@ -74,14 +74,17 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 
 import com.lgz.mwishell.engine.MenuCommand;
+import com.lgz.mwishell.engine.AvailableUpdate;
 import com.lgz.mwishell.engine.RefreshResult;
 import com.lgz.mwishell.engine.ScriptRecord;
 import com.lgz.mwishell.engine.UserscriptEngine;
 
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * The single activity of the shell: a full-window WebView for the fixed game URL
@@ -130,9 +133,9 @@ public final class MainActivity extends AppCompatActivity
     private static final long RENDERER_REBUILD_DELAY_MS = 800L;
 
     private enum UiMode {
-        /** First launch: downloading scripts from their source sites. */
+        /** Legacy pre-1.2.0 first-launch download state (unused: scripts are bundled). */
         FIRST_FETCH_LOADING,
-        /** First launch failed and no script could be installed: retry / enter anyway. */
+        /** Built-in script seed failed and nothing is installed: retry / enter anyway. */
         FIRST_FETCH_FAILED,
         /** The game page is loading (or reloading). */
         PAGE_LOADING,
@@ -277,7 +280,6 @@ public final class MainActivity extends AppCompatActivity
     private KeepAliveWebView webView;
     private UserscriptEngine engine;
     private boolean documentStartSupported = true;
-    private boolean firstRunFetchInProgress;
     private boolean rendererLost;
     private boolean webViewUpgradeDialogShown;
     private Runnable errorRetryAction;
@@ -287,6 +289,8 @@ public final class MainActivity extends AppCompatActivity
     private TextView scriptSummaryView;
     private TextView scriptStatusView;
     private boolean scriptsChangedPendingReload;
+    /** Latest version available per script id, from the last refresh result. */
+    private final Map<String, String> availableUpdateVersions = new HashMap<>();
 
     private UiMode uiMode;
     private long lastBackPressedAt;
@@ -394,9 +398,12 @@ public final class MainActivity extends AppCompatActivity
             NotificationHelper.cancelUpdateNotification(this);
         }
 
-        boolean firstRun = engine != null && !engine.hasInstalledScripts();
-        if (firstRun) {
-            startFirstRunFetch();
+        // 1.2.0: the six scripts and their @require libraries are bundled in the
+        // APK and seeded synchronously by the engine during construction, so a
+        // first launch needs no network access. If seeding failed there is
+        // nothing to download either: show the reason with retry / enter anyway.
+        if (engine != null && !engine.hasInstalledScripts()) {
+            showBuiltinSeedFailure(engine.getSeedError());
         } else {
             loadGameUrl();
         }
@@ -452,7 +459,7 @@ public final class MainActivity extends AppCompatActivity
         errorDetailView = findViewById(R.id.error_detail);
         errorRetryButton = findViewById(R.id.error_retry);
 
-        retryFetchButton.setOnClickListener(v -> startFirstRunFetch());
+        retryFetchButton.setOnClickListener(v -> retryBuiltinSeed());
         enterAnywayButton.setOnClickListener(v -> enterAnyway());
         errorRetryButton.setOnClickListener(v -> {
             if (errorRetryAction != null) {
@@ -822,10 +829,6 @@ public final class MainActivity extends AppCompatActivity
             rebuildWebViewAndLoad();
             return;
         }
-        if (firstRunFetchInProgress || uiMode == UiMode.FIRST_FETCH_LOADING) {
-            // The first-run flow will load the page when the fetch finishes.
-            return;
-        }
         setUiMode(UiMode.PAGE_LOADING);
         String current = webView.getUrl();
         if (current == null || current.isEmpty() || current.startsWith("about:")) {
@@ -835,54 +838,32 @@ public final class MainActivity extends AppCompatActivity
         }
     }
 
-    private void startFirstRunFetch() {
-        if (firstRunFetchInProgress) {
-            return;
-        }
+    /**
+     * 1.2.0: scripts are bundled in the APK and seeded by the engine when it is
+     * constructed, so first launch needs no network. If the seed could not be
+     * written, show the reason and offer a local retry (engine.seedBuiltins())
+     * or entering the game without scripts - never download script bodies.
+     */
+    private void retryBuiltinSeed() {
         if (engine == null) {
-            setUiMode(UiMode.FIRST_FETCH_FAILED);
-            loadingDetail.setText(getString(R.string.engine_init_failed));
+            showBuiltinSeedFailure(getString(R.string.engine_init_failed));
             return;
         }
-        firstRunFetchInProgress = true;
-        setUiMode(UiMode.FIRST_FETCH_LOADING);
-        App app = App.from(this);
-        boolean started = app.checkForScriptUpdates(result -> {
-            if (!isAlive()) {
-                return;
-            }
-            firstRunFetchInProgress = false;
-            if (result == null) {
-                showFirstRunFailure(null);
-                return;
-            }
-            boolean hasInstalled = engine != null && engine.hasInstalledScripts();
-            if (hasInstalled) {
-                loadGameUrl();
-                int errors = count(result.errors);
-                if (errors > 0) {
-                    showMessageWithAction(
-                            getString(R.string.scripts_check_errors, errors),
-                            Snackbar.LENGTH_LONG,
-                            getString(R.string.view_scripts),
-                            v -> showScriptsDialog());
-                }
-            } else {
-                String detail = null;
-                if (result.errors != null && !result.errors.isEmpty()) {
-                    detail = result.errors.get(0);
-                }
-                showFirstRunFailure(detail);
-            }
-        });
-        if (!started && !app.isCheckInFlight()) {
-            // Failed to even start the refresh (engine unavailable).
-            showFirstRunFailure(null);
+        boolean seeded;
+        try {
+            seeded = engine.seedBuiltins();
+        } catch (Throwable t) {
+            Log.w(TAG, "seedBuiltins failed", t);
+            seeded = false;
+        }
+        if (seeded && engine.hasInstalledScripts()) {
+            loadGameUrl();
+        } else {
+            showBuiltinSeedFailure(engine.getSeedError());
         }
     }
 
-    private void showFirstRunFailure(String detail) {
-        firstRunFetchInProgress = false;
+    private void showBuiltinSeedFailure(String detail) {
         setUiMode(UiMode.FIRST_FETCH_FAILED);
         StringBuilder text = new StringBuilder(getString(R.string.first_run_failed_detail));
         if (!TextUtils.isEmpty(detail)) {
@@ -898,7 +879,7 @@ public final class MainActivity extends AppCompatActivity
         if (uiMode != UiMode.FIRST_FETCH_FAILED) {
             return;
         }
-        // With zero scripts the game page must still load normally.
+        // With unusable scripts the game page must still load normally.
         loadGameUrl();
     }
 
@@ -1017,6 +998,19 @@ public final class MainActivity extends AppCompatActivity
             // Never hide a PAGE_ERROR overlay here: onReceivedError may be
             // followed by onPageFinished for WebView's built-in error page.
             installAtTopProbe(view);
+            installNoTextSelection(view);
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            super.onPageCommitVisible(view, url);
+            if (view != webView) {
+                return;
+            }
+            // 1.1.6: install the no-text-selection style/listeners as early as
+            // the first visual commit; onPageFinished re-runs the idempotent
+            // script for good measure.
+            installNoTextSelection(view);
         }
 
         @Override
@@ -1335,6 +1329,19 @@ public final class MainActivity extends AppCompatActivity
         }
     }
 
+    /**
+     * 1.1.6: disables long-press text selection/copy and the link/image context
+     * menu on the game page while keeping inputs/textarea/contenteditable fully
+     * editable (and their system selection/paste UI available).
+     */
+    private void installNoTextSelection(WebView view) {
+        try {
+            view.evaluateJavascript(NoTextSelectionGuard.INJECTION_JS, null);
+        } catch (Throwable t) {
+            Log.w(TAG, "long-press guard injection failed", t);
+        }
+    }
+
     private void collapsePulldown() {
         if (pulldownContainer != null) {
             pulldownContainer.collapse();
@@ -1470,7 +1477,7 @@ public final class MainActivity extends AppCompatActivity
     }
 
     private void maybeCheckUpdatesOnForeground() {
-        if (engine == null || rendererLost || firstRunFetchInProgress) {
+        if (engine == null || rendererLost) {
             return;
         }
         if (uiMode == UiMode.FIRST_FETCH_LOADING || uiMode == UiMode.FIRST_FETCH_FAILED) {
@@ -1501,7 +1508,10 @@ public final class MainActivity extends AppCompatActivity
 
     /**
      * Common result handler for the periodic, startup, manual and script-manager
-     * checks. App already shows the system notification for `updated`.
+     * version checks (1.2.0). A check only reads source metadata: nothing is
+     * downloaded or applied, so there is never a "重新载入" action here. A newer
+     * version is only a reminder; App.finishRefresh() posts (and dedupes) the
+     * system notification for background checks.
      */
     private void onScriptRefreshResult(RefreshResult result, boolean manual) {
         if (!isAlive()) {
@@ -1518,48 +1528,68 @@ public final class MainActivity extends AppCompatActivity
             }
             return;
         }
-        int updated = count(result.updated);
-        int installed = count(result.installed);
+        int updates = result.availableUpdates == null ? 0 : result.availableUpdates.size();
         int errors = count(result.errors);
+        rememberAvailableUpdates(result.availableUpdates);
         if (dialogOpen) {
             renderScriptDialog();
             if (scriptStatusView != null) {
-                scriptStatusView.setText(buildRefreshResultStatus(updated, installed, errors));
+                scriptStatusView.setText(buildRefreshResultStatus(updates, errors));
             }
             return;
         }
-        if (updated + installed > 0) {
-            String message = buildRefreshResultStatus(updated, installed, errors);
-            showMessageWithAction(message, Snackbar.LENGTH_LONG,
-                    getString(R.string.action_reload), v -> reloadGame());
+        if (manual) {
+            if (updates > 0) {
+                showMessage(buildRefreshResultStatus(updates, errors), Snackbar.LENGTH_LONG);
+            } else if (errors > 0) {
+                showMessageWithAction(getString(R.string.scripts_check_errors, errors),
+                        Snackbar.LENGTH_LONG,
+                        getString(R.string.view_scripts), v -> showScriptsDialog());
+            } else {
+                showMessage(getString(R.string.scripts_status_up_to_date), Snackbar.LENGTH_SHORT);
+            }
         } else if (errors > 0) {
+            // Automatic checks: a new-version reminder is handled once per batch
+            // as a system notification (App.finishRefresh); only errors surface
+            // in-app so repeated checks do not keep interrupting the user.
             showMessageWithAction(getString(R.string.scripts_check_errors, errors),
                     Snackbar.LENGTH_LONG,
                     getString(R.string.view_scripts), v -> showScriptsDialog());
-        } else if (manual) {
-            showMessage(getString(R.string.scripts_status_up_to_date), Snackbar.LENGTH_SHORT);
         }
     }
 
-    private String buildRefreshResultStatus(int updated, int installed, int errors) {
-        if (updated + installed == 0) {
+    /** Stores the latest available version per script id for the dialog rows. */
+    private void rememberAvailableUpdates(List<AvailableUpdate> updates) {
+        availableUpdateVersions.clear();
+        if (updates == null) {
+            return;
+        }
+        for (AvailableUpdate update : updates) {
+            if (update != null && update.id != null && update.latestVersion != null) {
+                availableUpdateVersions.put(update.id, update.latestVersion);
+            }
+        }
+    }
+
+    /**
+     * @param updates number of scripts with a newer version available
+     * @param errors  number of scripts whose check failed
+     */
+    private String buildRefreshResultStatus(int updates, int errors) {
+        if (updates == 0) {
             return errors > 0
                     ? getString(R.string.scripts_check_errors, errors)
                     : getString(R.string.scripts_status_up_to_date);
         }
         if (errors > 0) {
-            return getString(R.string.scripts_status_mixed, updated, installed, errors);
+            return getString(R.string.scripts_status_mixed, updates, errors);
         }
-        return getString(R.string.scripts_status_updates_found, updated, installed);
+        return getString(R.string.scripts_status_updates_found, updates);
     }
 
     private void checkUpdatesManually() {
         if (engine == null) {
             showMessage(getString(R.string.engine_init_failed), Snackbar.LENGTH_LONG);
-            return;
-        }
-        if (firstRunFetchInProgress || uiMode == UiMode.FIRST_FETCH_LOADING) {
-            showMessage(getString(R.string.first_run_still_loading), Snackbar.LENGTH_SHORT);
             return;
         }
         Toast.makeText(this, R.string.checking_updates, Toast.LENGTH_SHORT).show();
@@ -1720,6 +1750,7 @@ public final class MainActivity extends AppCompatActivity
         TextView metaView = row.findViewById(R.id.script_meta);
         TextView sourceView = row.findViewById(R.id.script_source);
         TextView lastCheckedView = row.findViewById(R.id.script_last_checked);
+        TextView updateAvailableView = row.findViewById(R.id.script_update_available);
         TextView errorView = row.findViewById(R.id.script_error);
         TextView noticeView = row.findViewById(R.id.script_notice);
         MaterialSwitch enabledSwitch = row.findViewById(R.id.script_switch);
@@ -1733,6 +1764,19 @@ public final class MainActivity extends AppCompatActivity
             meta = meta + " · " + record.author;
         }
         metaView.setText(meta);
+
+        // 1.2.0: version check result only - show the newer version when known;
+        // there is no download/apply action here.
+        String latest = record.id == null ? null : availableUpdateVersions.get(record.id);
+        if (updateAvailableView != null) {
+            if (!TextUtils.isEmpty(latest) && !latest.equals(record.version)) {
+                updateAvailableView.setVisibility(View.VISIBLE);
+                updateAvailableView.setText(getString(
+                        R.string.script_update_available_format, version, latest));
+            } else {
+                updateAvailableView.setVisibility(View.GONE);
+            }
+        }
 
         String source = record.updateUrl;
         if (TextUtils.isEmpty(source)) {

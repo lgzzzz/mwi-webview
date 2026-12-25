@@ -10,12 +10,13 @@ import android.util.Log;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.lgz.mwishell.engine.AvailableUpdate;
 import com.lgz.mwishell.engine.RefreshResult;
-import com.lgz.mwishell.engine.ScriptRecord;
 import com.lgz.mwishell.engine.UserscriptEngine;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -33,6 +34,8 @@ public final class App extends Application {
     private static final String PREFS_NAME = "mwi_runtime";
     private static final String PREF_LAST_CHECK_STARTED = "last_check_started_at";
     private static final String PREF_NOTIFICATION_PROMPTED = "notification_prompted";
+    /** Signature (script id + latest version) of the batch already reminded. */
+    private static final String PREF_NOTIFIED_UPDATES = "update_notified_signature";
 
     /** Startup / onResume checks are throttled to this interval. */
     public static final long FOREGROUND_CHECK_MIN_INTERVAL_MS = 10L * 60L * 1000L;
@@ -172,11 +175,38 @@ public final class App extends Application {
             // measures time since the last completed check.
             lastCheckStartedAt = System.currentTimeMillis();
             prefs.edit().putLong(PREF_LAST_CHECK_STARTED, lastCheckStartedAt).apply();
-            if (result.updated != null && !result.updated.isEmpty()) {
-                String names = describeScripts(result.updated);
-                String text = getString(R.string.update_notification_content, names);
-                NotificationHelper.showUpdateNotification(this, text);
-                Log.i(TAG, "Script update notification shown for " + names);
+            // 1.2.0: scripts are bundled in the APK. A refresh only checks the
+            // source metadata and never downloads or applies anything, so
+            // result.updated is always empty and must not trigger a reload.
+            // A newer remote version is only *reminded*: one system
+            // notification per distinct (script id + latest version) batch.
+            List<AvailableUpdate> updates = result.availableUpdates == null
+                    ? Collections.<AvailableUpdate>emptyList() : result.availableUpdates;
+            String signature = buildUpdateSignature(updates);
+            String previous = prefs.getString(PREF_NOTIFIED_UPDATES, "");
+            if (!signature.isEmpty()) {
+                if (!signature.equals(previous)) {
+                    String names = describeAvailableUpdates(updates);
+                    String text = getString(R.string.update_notification_content, names);
+                    boolean posted = NotificationHelper.showUpdateNotification(this, text);
+                    if (posted) {
+                        // Only remember the batch once it was really shown: if
+                        // the notification permission was granted later, the
+                        // next check should still be able to remind the user.
+                        prefs.edit().putString(PREF_NOTIFIED_UPDATES, signature).apply();
+                        Log.i(TAG, "Script update reminder shown for " + names);
+                    } else {
+                        Log.i(TAG, "Script update reminder not posted; will retry next check");
+                    }
+                } else {
+                    Log.d(TAG, "Script update reminder already shown for this batch; skipping");
+                }
+            } else if (!previous.isEmpty()) {
+                // Nothing newer any more (e.g. a newer app bundle caught up):
+                // clear the reminder and let a future batch notify again.
+                prefs.edit().putString(PREF_NOTIFIED_UPDATES, "").apply();
+                NotificationHelper.cancelUpdateNotification(this);
+                Log.i(TAG, "No available script updates; cleared reminder state");
             }
         }
 
@@ -189,42 +219,42 @@ public final class App extends Application {
         }
     }
 
-    /**
-     * Builds a readable list for engine identifiers. The engine documents
-     * {@code updated}/{@code installed} as script ids or names, so accept both.
-     * Must be called on the main thread.
-     */
-    public String describeScripts(List<String> identifiers) {
-        if (identifiers == null || identifiers.isEmpty()) {
+    /** Stable, order-independent signature of the available-update batch. */
+    private static String buildUpdateSignature(List<AvailableUpdate> updates) {
+        if (updates == null || updates.isEmpty()) {
             return "";
         }
-        List<ScriptRecord> records = null;
-        UserscriptEngine current = engine;
-        if (current != null) {
-            try {
-                records = current.getRecords();
-            } catch (Throwable t) {
-                Log.w(TAG, "getRecords failed while describing updates", t);
-            }
-        }
-        List<String> names = new ArrayList<>();
-        for (String identifier : identifiers) {
-            if (identifier == null) {
+        List<String> parts = new ArrayList<>();
+        for (AvailableUpdate update : updates) {
+            if (update == null) {
                 continue;
             }
-            String display = identifier;
-            if (records != null) {
-                for (ScriptRecord record : records) {
-                    if (record == null) {
-                        continue;
-                    }
-                    if (identifier.equals(record.id) || identifier.equals(record.name)) {
-                        if (!TextUtils.isEmpty(record.name)) {
-                            display = record.name;
-                        }
-                        break;
-                    }
-                }
+            parts.add((update.id == null ? "" : update.id) + "@"
+                    + (update.latestVersion == null ? "" : update.latestVersion));
+        }
+        Collections.sort(parts);
+        return TextUtils.join("|", parts);
+    }
+
+    /**
+     * Builds the readable reminder text for the available updates, e.g.
+     * {@code "MWITools 26.4.25 → 26.4.26、Sunny's MWI 增强 2.0.19 → 2.0.20"}.
+     */
+    public String describeAvailableUpdates(List<AvailableUpdate> updates) {
+        if (updates == null || updates.isEmpty()) {
+            return "";
+        }
+        List<String> names = new ArrayList<>();
+        for (AvailableUpdate update : updates) {
+            if (update == null) {
+                continue;
+            }
+            String display = !TextUtils.isEmpty(update.name) ? update.name
+                    : (update.id == null ? "?" : update.id);
+            if (!TextUtils.isEmpty(update.currentVersion) && !TextUtils.isEmpty(update.latestVersion)) {
+                display = display + " " + update.currentVersion + " → " + update.latestVersion;
+            } else if (!TextUtils.isEmpty(update.latestVersion)) {
+                display = display + " " + update.latestVersion;
             }
             names.add(display);
         }

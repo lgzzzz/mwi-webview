@@ -65,7 +65,7 @@ adb -s emulator-5554 shell getprop sys.boot_completed   # 1
 
 ```bash
 source tools/android-env.sh
-adb -s emulator-5554 install -r dist/mwi-shell-1.1.5-debug.apk
+adb -s emulator-5554 install -r dist/mwi-shell-1.2.1-debug.apk
 adb -s emulator-5554 shell am start -n com.lgz.mwishell/.MainActivity
 adb -s emulator-5554 exec-out screencap -p > "${TMPDIR:-/tmp}/mwi-build/shot.png"
 adb -s emulator-5554 logcat -d -s AndroidRuntime:E chromium:* | tail

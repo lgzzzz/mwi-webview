@@ -4,24 +4,27 @@
 
 这是一个个人使用的非官方安卓壳：打开应用就会加载
 `https://www.milkywayidle.com/game?characterId=681769`，切到其他应用或息屏后页面继续运行，
-直到你在应用里明确退出。它不把油猴脚本正文打进安装包；首次启动从各脚本来源站拉取当前版本，
-之后检查更新、下载新版并通知你，重新载入后生效。脚本管理里可以逐个开关，也可以执行脚本注册的菜单命令。
+直到你在应用里明确退出。6 个油猴脚本及其 `@require` 依赖已内置在 APK 中，离线首次启动也能使用。
+版本检查只提醒有新版本，不下载正文、不写脚本、不自动升级。脚本管理里可以逐个开关，也可以执行
+脚本注册的菜单命令。
 
-**当前版本：1.1.5（versionCode 10）**  
-**安装包：** [dist/mwi-shell-1.1.5.apk](dist/mwi-shell-1.1.5.apk) · Android 8.0+ · 约 5.0 MB（5,223,572 字节）  
-**SHA-256：** `5ec3026a35525c5ce8364ff01b7a26452aaf73d124243425f65727bb1db9e04f`
+**当前版本：1.2.1（versionCode 13）**  
+**安装包：** [dist/mwi-shell-1.2.1.apk](dist/mwi-shell-1.2.1.apk) · Android 8.0+ · 约 7.0 MB（7,328,676 字节）  
+**SHA-256：** `fe6d2983f27601dcc440579e625bb5edd24f4cbb680c5d8dd3ea82b052f50430`
 
 校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录还有调试包
-[dist/mwi-shell-1.1.5-debug.apk](dist/mwi-shell-1.1.5-debug.apk)（6,422,050 字节，SHA-256
-`f4979bd4393f5e00ec46f2eecd9196b05f8e681fe582d20f178478b307ab26e5`，允许 WebView DevTools）。
-旧版安装包保留在 `dist/`，升级请使用 1.1.5。
+[dist/mwi-shell-1.2.1-debug.apk](dist/mwi-shell-1.2.1-debug.apk)（8,838,182 字节，SHA-256
+`315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`，允许 WebView DevTools）。
+旧版安装包保留在 `dist/`，升级请使用 1.2.1。1.2.0 是已被取代的 FAIL 中间版，不要安装；
+1.1.6 仅包含长按不复制的热修复。
 
 ## 安装与首次使用
 
-1. 把 `dist/mwi-shell-1.1.5.apk` 传到手机，用文件管理器打开，允许“安装未知应用”后安装。也可以用
-   `adb install -r dist/mwi-shell-1.1.5.apk`。已安装旧版时可以直接覆盖安装，数据和登录状态保留。
-2. 首次启动会请求通知权限（Android 13+）。允许后等待“正在从来源站点获取脚本（仅首次需要）”完成。
-   首次拉取 6 个脚本及其依赖；之后脚本有本地缓存，不需要每次重新下载。
+1. 把 `dist/mwi-shell-1.2.1.apk` 传到手机，用文件管理器打开，允许“安装未知应用”后安装。也可以用
+   `adb install -r dist/mwi-shell-1.2.1.apk`。已安装旧版时可以直接覆盖安装，数据和登录状态保留。
+2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层只显示
+   “正在准备内置脚本…”，把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
+   初始化失败，可以点“重试”再次初始化，或“仍然进入游戏”（脚本可能不可用）。
 3. 页面会进入 Milky Way Idle。未登录时游戏会先回到官网首页，用页面上的 **Login** 登录一次；
    登录会话保存在 WebView 中。每次启动都会重新加载上面的固定链接。
 4. 应用固定使用**暗色主题**（不随系统浅色/深色变化，也没有主题切换入口）。默认只隐藏**状态栏**
@@ -86,45 +89,104 @@
 
 ## 暗色主题
 
-1.1.5 起应用固定使用**暗色（夜间）主题**：不随系统浅色/深色变化，也没有主题切换菜单。加载页、
+1.1.5 起应用固定使用**暗色（夜间）主题**：不随系统浅色/深色变化，也没有主题选择入口。加载页、
 下拉操作区（深紫托盘 + 浅色图标/标签）、顶部/底部/下拉触发区三个安全区设置面板、脚本管理弹窗、
 更多菜单，以及关于/退出/保活等对话框，都使用深色表面、浅色文字和紫色强调。
 
-## 脚本从哪里来
+## 长按不选中文本
 
-APK 只带 6 个来源 URL，不带脚本正文；首次安装会联网获取。启动时检查更新，应用在前台时对启动/恢复
-检查做 10 分钟节流；保活服务运行期间每 30 分钟再检查一次。发现新版才下载正文和 `@require`，
-成功后发系统更新通知，并在界面提示“重新载入”；**不会自动刷新游戏**，以免打断当前操作。
-下载失败时保留旧版本，脚本管理里会显示失败原因。
+主 WebView 页面的非输入区域长按不选中文本，也不会出现选择手柄、复制工具栏或上下文菜单。
+输入框、`textarea`、`contenteditable` 元素仍保留系统自带的选择、复制和粘贴；JS prompt /
+alert / confirm 对话框以及 native 对话框不受影响。
 
-脚本默认全部启用，来源和当前线上版本如下（2026-12-24 实测）：
+实现是向主 WebView 注入一段 CSS 和 capture 阶段的 `selectstart` / `contextmenu` / `dragstart`
+拦截，只作用于主 WebView 的文档，不覆盖弹窗和 iframe。未登录首页本身已有 `user-select:none`，
+模拟器上无法直接复现“长按会复制”的原问题；1.1.6 QA 用注入 `user-select:text` 的加强对照
+验证了 guard 确实能覆盖页面的可选择样式。**登录后真实游戏内的文本未验证。**
 
-| 脚本 | 线上版本 | 更新来源 |
+## 内置脚本
+
+APK 内置 6 个脚本正文和它们的 `@require` 依赖：6 条 `@require` URL 对应 5 份依赖库
+（lz-string 被两个 URL 共用；另外是 Chart.js 4.3.3、chartjs-plugin-zoom 2.0.1、
+hammer 2.0.8、expr-eval 2.0.2）。首次启动时引擎把内置脚本同步写入本地 SQLite，
+**不联网也能用**，不再在首次启动时从来源站下载。
+
+脚本默认全部启用，内置版本和更新来源如下：
+
+| 脚本 | 内置版本 | 更新来源 |
 |---|---:|---|
 | [银河奶牛]食用工具 | 0.515 | `js.nainai.eu.org`（Greasy Fork 499963） |
 | 迷宫胜率计算器 | 1.6.8 | `js.nainai.eu.org`（Greasy Fork 566829） |
 | 新战斗模拟数据助手 | 1.2.20 | `mwisim.org` |
-| MWITools | 26.4.25 | `js.nainai.eu.org`（Greasy Fork 494467） |
+| MWITools | 26.4.25（内置修改版） | `js.nainai.eu.org`（Greasy Fork 494467） |
 | Ranged Way Idle | 8.22 | `js.nainai.eu.org`（Greasy Fork 535671） |
 | Sunny's MWI 增强 | 2.0.19 | `js.nainai.eu.org`（Greasy Fork 577171） |
 
-完整的 `@updateURL`、`@downloadURL` 和目录说明在 [ARCHITECTURE.md](ARCHITECTURE.md)。
+从旧版升级时，如果内置脚本及其依赖的内容指纹（`bundle_hash`）变了，新内置的正文会覆盖已安装
+的脚本；未变化的脚本不重写。**启用开关、脚本顺序，以及 GM 存储、购物车、战斗历史等本地数据
+都会保留**。因此脚本要更新，只能安装带新版内置脚本的新 APK；应用内不会下载或替换脚本。
+完整的 `@updateURL` 目录和实现见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
 Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。应用不会替用户停用它，脚本管理顶部
 会显示这条提示；需要时可以自行关掉其中一个。所有脚本共用页面、会 hook 游戏网络请求，并可能访问
 游戏账号能访问的数据，行为与你此前在 Tampermonkey 中使用时相同。请只使用自己信任的来源。
 
-## 脚本管理与更新应用
+## 版本检查只提醒
+
+检查时机：启动/回到前台时检查，10 分钟节流；保活服务运行期间每 30 分钟一次；也可以手动点
+**更多 → 检查脚本更新**，或脚本管理里的 **检查版本** 按钮。
+
+检查只向 6 个来源请求 metadata 并比较版本号，**不下载脚本正文或 `@require`，不写脚本，
+不自动升级**。如果远端有更新：
+
+- 发系统通知（渠道 `mwi_updates`，ID 1002）：标题“发现脚本新版本”，正文列出有新版本的
+  脚本；通知没有“重新载入”之类的 action，点击只打开应用，不会 reload 页面。
+- 脚本管理顶部显示“发现 N 个脚本有新版本（仅提醒，不会自动更新）”，每行可显示可用新版本。
+- 同一批更新（按脚本 id + 最新版本组成签名）只提醒一次；没有更新时会清除旧通知，并显示
+  “所有脚本均为最新版本”。检查失败时显示失败数量或原因。
+
+旧脚本继续可用。检查失败不会改动已安装的脚本。
+
+## MWITools 内置优化
+
+内置的 MWITools 仍声明 26.4.25，但包含针对本应用的界面和归因修改：
+
+- **DPS 入口**：从固定在页面角落的悬浮按钮改为战斗 tab 栏“出警 / 分赃”旁边的便签卡 **DPS**；
+  点它开关 DPS 浮窗，切回战斗页时浮窗会自动重新注入。旧的 `#kikimeter-tab-btn` 已移除。
+- **DPS 浮窗**：去掉最左侧标题文字、右侧中英文切换和复制统计按钮。
+- **模式互斥**：走势图是独立主模式，与 DPS / HPS / 承伤 / 命中率 / 调试标签一次只显示一个。
+- **购物车**：没有 `quantity > 0` 的物品时隐藏购物车入口，清空后自动收起，有物品时恢复。
+- **DPS 统计**：显式显示 **总 DPS / 总伤害 / 用时**，以及按 source 汇总的 **技能分项 DPS**
+  （普通攻击、血刃斩直伤、血刃斩持续伤害、君王剑·格挡反击等），按伤害降序、可滚动；
+  当前战斗与历史战斗都能看，同时保留玩家排行。HPS、承伤、命中率和走势图不显示这组信息。
+
+## 无法归属伤害（DPS 归因）
+
+“无法归属伤害”是 MWITools DPS 统计里的残差：**总伤害 − 已归到各玩家的伤害**。它已经计入
+总伤害，但没有对应的玩家和技能来源。以前主要来自两类漏因：血刃斩的持续伤害（DoT）因为时间窗、
+同帧怪物出手、目标绑定丢失、公会战斗没有 timeline 等原因没有被归到施放者；君王剑格挡成功后的
+自动反击（parry）之前完全没有归因。
+
+内置修改版现在把这两类按证据归到 `dot:/abilities/maim`（持续伤害（血刃斩））和 `parry`
+（君王剑·格挡反击），DPS 的技能分项按 source 汇总这两项。归因是保守的：只有唯一可确认的
+施放者或唯一 parry 候选，并且没有未知队友、没有玩家掉血、没有歧义 DoT 时才归；证据不足时
+仍然记在“无法归属伤害”里。同帧有多种来源时协议只有一个总伤害值，无法精确拆分（例如 maim
+DoT 与 parry 同帧时整笔优先归 DoT，可能过归因）。
+
+这些规则用合成战斗消息验证过（S1–S15、G1–G6）；**尚未登录真实游戏战斗验证**。完整定义、
+规则、边界和测试见 [docs/DPS-ATTRIBUTION.md](docs/DPS-ATTRIBUTION.md)。
+
+## 脚本管理
 
 从 **下拉操作区 → 脚本管理** 可查看版本、来源、最后检查时间、错误和开关；开关保存后重新载入页面生效。
 **脚本菜单** 列出脚本通过 `GM_registerMenuCommand` 注册的命令（例如食用工具和战斗模拟助手的命令）。
 
-**1.1.3 修复：** 脚本管理弹窗的列表可以滚动到底，完整查看每个脚本（含最后一个）；每行整行或右侧
-开关都能切换启用/停用，状态立即保存、重新载入页面后生效；底部“重新载入 / 关闭 / 检查更新”三个按钮
-等宽等间距。
+脚本管理弹窗的列表可以滚动到底，完整查看每个脚本（含最后一个）；每行整行或右侧开关都能切换
+启用/停用，状态立即保存、重新载入页面后生效；底部“重新载入 / 关闭 / 检查版本”三个按钮
+等宽等间距。出现新版本时，每行显示“发现新版本：当前版本 → 最新版本（仅提醒，不会自动更新）”。
 
-脚本更新后，点更新通知、Snackbar 的“重新载入”，或 **下拉操作区 → 重新载入** 才会应用；不再有
-工具栏按钮。启用/停用脚本后也需要重新载入页面。
+启用/停用脚本后需要 **下拉操作区 → 重新载入** 才会生效（界面会提示），没有工具栏按钮；
+“检查版本”只提醒，不会改变脚本，也不需要重新载入。内置脚本的更新只能通过安装新的 APK。
 
 ## 后台保活与静默通知
 
@@ -137,8 +199,9 @@ Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。
 
 常驻通知已改为极简静默：渠道名是 **“后台运行”**（申请 `IMPORTANCE_MIN`，前台服务运行期间系统会以
 LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示“银河奶牛放置 / 点击返回游戏”，没有“后台保活”
-字样，也没有通知 action 按钮，点击通知回到游戏。旧的“后台保活”渠道已删除。脚本更新通知和脚本
-通知（`GM_notification`）保持原样。Android 要求前台服务运行期间显示通知，这条通知不能完全隐藏。
+字样，也没有通知 action 按钮，点击通知回到游戏。旧的“后台保活”渠道已删除。脚本版本提醒通知和
+脚本通知（`GM_notification`）使用独立渠道。Android 要求前台服务运行期间显示通知，这条通知
+不能完全隐藏。
 
 要停止应用，只能在下拉操作区打开 **更多 → 退出游戏**（会确认）、连续按两次返回键，或从最近任务里
 划掉应用；通知上没有“退出”按钮。按 Home、切换应用、息屏都不会停止保活。
@@ -149,14 +212,15 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 ## 已知限制与出错时
 
-- 首次启动必须联网。来源站都失败且没有旧缓存时，可以“重试”或“仍然进入游戏”（此时无脚本）。
-  之后某个来源失败不会影响旧版本继续使用。
+- 首次启动写内置脚本不需要联网。极少数情况下内置脚本初始化失败时，可以点“重试”再次写入，
+  或“仍然进入游戏”（此时脚本可能不可用）；应用不会联网下载脚本来替代。
 - Android System WebView 需支持 document-start 注入（本机实测 124；旧版会在启动时提示升级，
   并在 `onPageStarted` 使用降级注入，脚本功能可能不完整）。
-- 更新通知需要通知权限；Android 13+ 未授权时可在 **更多 → 保活状态与电池优化** 里重新授权。
+- 版本提醒通知需要通知权限；Android 13+ 未授权时可在 **更多 → 保活状态与电池优化** 里重新授权。
+  没有权限时脚本管理仍能看到“有新版本”，但不会出现系统通知；下次检查时会再尝试提醒。
   保活通知即使被拒绝权限也不影响前台服务启动，但你在通知栏看不到提示。
-- 脚本更新后需要点更新通知、Snackbar 的“重新载入”或 **下拉操作区 → 重新载入** 才会应用；
-  启用/停用也一样。
+- 版本检查只提醒，不会下载或更新脚本；脚本要更新只能安装带新版内置脚本的 APK。
+  启用/停用脚本后需要 **下拉操作区 → 重新载入** 才会生效。
 - 顶部/底部安全区的自动值依赖系统提供的挖孔、圆角与导航栏高度信息；个别厂商可能不提供（自动值
   会偏小），可以手动调高。底部安全区在手势与三键模式下推荐值不同（本机模拟器约 24dp / 48dp），
   切换导航模式后自动值会重算。
@@ -169,34 +233,41 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
   私有备份里，否则无法覆盖升级（只能卸载重装，游戏登录和本地脚本数据会丢）。见
   [tools/SIGNING.md](tools/SIGNING.md)。
 - 本应用与 Milky Way Idle 官方无关。游戏自身更新可能导致脚本失效或样式异常；这类问题先看
-  脚本管理里的错误信息，再重试检查更新或暂时关闭对应脚本。
+  脚本管理里的错误信息，或暂时关闭对应脚本；脚本本身更新需等包含新版内置脚本的 APK。
 
 ## 验证与开发
 
-`qa/REPORT.md` 记录最初的逐项验收与实测证据；**1.1.5 的最终 QA 验收结论为 PASS**，详见
-[qa/ADDENDUM-1.1.5.md](qa/ADDENDUM-1.1.5.md)（Android 15 / API 35 模拟器、WebView 124、release
-冷启动实测）。1.1.4 的验收为 **FAIL**（系统浅色主题 + 三键导航的 SystemUI 图标低对比），已被
-1.1.5 取代，仅作历史记录（[qa/ADDENDUM-1.1.4.md](qa/ADDENDUM-1.1.4.md)）。1.1.3 的验收 PASS 见
-[qa/ADDENDUM-1.1.3.md](qa/ADDENDUM-1.1.3.md)；更早的历史记录见
+`qa/REPORT.md` 记录最初的逐项验收与实测证据。**1.2.1 的最终 QA 验收结论为 PASS**，详见
+[qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
+release 冷启动实测）。1.2.0 的验收为 **FAIL**：内置 MWITools 的 2,104,117 B 正文整行读取超过
+Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWITools 没有运行；
+1.2.1 改为分块读取后通过（[qa/ADDENDUM-1.2.0.md](qa/ADDENDUM-1.2.0.md)，仅作 FAIL 历史）。
+更早的历史：[qa/ADDENDUM-1.1.6.md](qa/ADDENDUM-1.1.6.md)（长按 guard，PASS）、
+[qa/ADDENDUM-1.1.5.md](qa/ADDENDUM-1.1.5.md)（PASS）、
+[qa/ADDENDUM-1.1.4.md](qa/ADDENDUM-1.1.4.md)（FAIL）、
+[qa/ADDENDUM-1.1.3.md](qa/ADDENDUM-1.1.3.md)（PASS），更早见
 [qa/ADDENDUM-1.0.3.md](qa/ADDENDUM-1.0.3.md)。
 
-1.1.5 的本轮验证覆盖：默认暗色主题与各界面可读、底部安全区（auto 24 / 48dp、手动 80dp、恢复自动、
-持久化、导航模式切换重算、与顶部设置独立）、下拉触发区（96 / 160 / 24dp 的带内/带外、默认 96dp、
-恢复默认、持久化）、更多菜单 8 项、顶部安全区与 open gap 164dp、下拉吸附/收起、脚本管理弹窗/
-开关/滚动、静默通知/FGS/WakeLock、6 个脚本注入、`onNewIntent` reload、双返回退出等。当前构建的
-自动测试：
+1.2.1 的本轮验证覆盖：全新数据 + 飞行模式离线 seed（seed 6 个，恢复网络后 6 脚本全
+start/ok）、seed 幂等；1.1.6→1.2.1 升级 seed 写入 6 个脚本，sunny 的停用状态保留，
+`script_values` 427 项不变，boot scripts=5 → 重新启用 sunny 后 6 个全部 ok，无
+`SQLiteBlobTooBigException` / scriptError；版本检查只提醒（26.4.25 → 26.4.27/28 的通知 1002
+无 action、点击不 reload、同批去重、无更新取消通知、检查失败不改脚本、脚本管理行内新版本与
+“检查版本”按钮）；MWITools 合成 harness（DPS 便签卡 / 汇总 / 购物车 / 互斥 / S1–S15 /
+G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全区、触发区、8 项菜单、静默通知 / FGS /
+WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
 
 ```sh
-tools/build.sh test   # JUnit 22 项 + Node bootstrap 16 项
+tools/build.sh test   # JUnit 45 项 + Node bootstrap 16 项
 ```
 
-1.1.3 QA 实测的后台计时保持（切后台 70 秒、息屏 30 秒、页面 visible/同页不重载、FGS 与 WakeLock）
-仍可参考其报告；1.1.5 本轮未重复长测。1.1.5 未重测（代码未变，1.0.x / 1.1.3 有过 PASS）：
-最近任务划掉、renderer 崩溃恢复、30 分钟周期检查、旋转运行时、脚本菜单命令 invoke、GM 值语义
-等。底部安全区 120dp 端点、恢复自动后的导航模式重算细节未单独验证；真实账号登录和其他
-Android 版本/ROM 也未测。页面 console 每次加载仍有一条 `Unexpected end of JSON input`（非
-MWIEngine scriptError，6 脚本正常，1.0.x 起既有）。顶部 content 进入状态栏/cutout 是“尽可能
-全屏”的取舍。详见 [1.1.5 QA 报告](qa/ADDENDUM-1.1.5.md) §6。
+1.2.1 未验证 / 残余风险（详见 [1.2.1 QA 报告](qa/ADDENDUM-1.2.1.md)）：**未登录真实游戏**，
+未登录首页没有 `.GamePage_*` DOM，`#mwitools-procurement-host` 不会挂载（character-scope），
+真实 React 游戏 DOM、真实 WebSocket 战斗消息下的归因与 DPS 汇总未验证（harness 是 jsdom +
+合成向量）；30 分钟后台定时检查 / 跨进程去重未实测；seed 失败路径只在 JUnit 覆盖；三键导航
+切换只做了短时边界验证；网络恢复后首次重试曾短暂出现 “Webpage not available”，随后成功，
+未判定为回归。更早的后台计时保持（1.1.3）、1.1.5 的安全区端点和 Android 版本/ROM 覆盖等
+未测项以对应历史 QA 报告为准。
 
 从源码构建（新电脑的环境准备见 [CONTINUE.md](CONTINUE.md)；原始开发机工具链见
 [tools/BUILD.md](tools/BUILD.md)）：
@@ -205,15 +276,17 @@ MWIEngine scriptError，6 脚本正常，1.0.x 起既有）。顶部 content 进
 cd mwi-shell
 source tools/android-env.sh
 tools/build.sh test      # JUnit + Node 测试
-tools/build.sh debug     # 生成 dist/mwi-shell-1.1.5-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
-tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.1.5.apk
+tools/build.sh debug     # 生成 dist/mwi-shell-1.2.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
+tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.2.1.apk
 ```
 
-主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、顶部/底部
-安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
-`PulldownTriggerSettings` / `PulldownTriggerSheet` 等），`.../engine/` 是来源抓取、版本更新、
-GM 兼容层和注入，
-`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在 `app/src/test/`。
-设计约定和接口见 [ARCHITECTURE.md](ARCHITECTURE.md)，设计稿在 [designs/](designs/README.md)。
+主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、长按 guard、
+顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
+`PulldownTriggerSettings` / `PulldownTriggerSheet` / `NoTextSelectionGuard` 等），`.../engine/`
+是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、metadata 版本检查（`MetaUpdateChecker`）、
+GM 兼容层和注入；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
+`require-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在
+`app/src/test/`。设计约定和接口见 [ARCHITECTURE.md](ARCHITECTURE.md)，设计稿在
+[designs/](designs/README.md)，DPS 归因规则见 [docs/DPS-ATTRIBUTION.md](docs/DPS-ATTRIBUTION.md)。
 签名信息见 [tools/SIGNING.md](tools/SIGNING.md)，模拟器用法见 [tools/EMULATOR.md](tools/EMULATOR.md)；
 新电脑从 [CONTINUE.md](CONTINUE.md) 开始。

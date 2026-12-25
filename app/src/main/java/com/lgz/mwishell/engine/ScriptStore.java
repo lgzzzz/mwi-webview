@@ -18,17 +18,21 @@ import java.util.Map;
  * install can never leave a half-written script next to a previous good version.
  *
  * <p>The store is a process-wide singleton: multiple {@link UserscriptEngine} instances
- * (e.g. after the WebView renderer is recreated) share one database connection.</p>
+ * (e.g. after the WebView renderer is recreated) share one database connection. Since
+ * 1.2.0 the script bodies themselves come from APK assets (see {@link BuiltinSeeder});
+ * this store is the mutable copy that WebView injection reads.</p>
  */
-final class ScriptStore extends SQLiteOpenHelper {
+final class ScriptStore extends SQLiteOpenHelper
+        implements BuiltinSeeder.Store, MetaUpdateChecker.Store {
 
     private static final String DB_NAME = "mwi_userscripts.db";
-    private static final int DB_VERSION = 1;
+    private static final int DB_VERSION = 2;
 
     private static final String META_COLUMNS =
             "id, ord, name, version, description, author, namespace, run_at, icon, license, "
                     + "homepage, support_url, update_url, download_url, grant_json, match_json, "
-                    + "meta_text, enabled, installed, last_checked_at, installed_at, updated_at, error";
+                    + "meta_text, enabled, installed, last_checked_at, installed_at, updated_at, error, "
+                    + "bundle_hash";
 
     private static ScriptStore shared;
 
@@ -42,44 +46,6 @@ final class ScriptStore extends SQLiteOpenHelper {
     private ScriptStore(Context context) {
         super(context, DB_NAME, null, DB_VERSION);
         setWriteAheadLoggingEnabled(true);
-    }
-
-    /** One row of the {@code scripts} table. {@code code} is only loaded on demand. */
-    static final class Row {
-        String id;
-        int ord;
-        String name;
-        String version;
-        String description;
-        String author;
-        String namespace;
-        String runAt;
-        String icon;
-        String license;
-        String homepage;
-        String supportUrl;
-        String updateUrl;
-        String downloadUrl;
-        String grantJson;
-        String matchJson;
-        String metaText;
-        String code;
-        String error;
-        boolean enabled;
-        boolean installed;
-        long lastCheckedAt;
-        long installedAt;
-        long updatedAt;
-    }
-
-    static final class RequireRow {
-        String url;
-        String code;
-
-        RequireRow(String url, String code) {
-            this.url = url;
-            this.code = code;
-        }
     }
 
     @Override
@@ -108,7 +74,8 @@ final class ScriptStore extends SQLiteOpenHelper {
                 + "last_checked_at INTEGER NOT NULL DEFAULT 0,"
                 + "installed_at INTEGER NOT NULL DEFAULT 0,"
                 + "updated_at INTEGER NOT NULL DEFAULT 0,"
-                + "error TEXT"
+                + "error TEXT,"
+                + "bundle_hash TEXT"
                 + ")");
         db.execSQL("CREATE TABLE requires ("
                 + "script_id TEXT NOT NULL,"
@@ -129,11 +96,11 @@ final class ScriptStore extends SQLiteOpenHelper {
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Version 1 is the first schema. Future schema bumps should migrate in place.
-        db.execSQL("DROP TABLE IF EXISTS scripts");
-        db.execSQL("DROP TABLE IF EXISTS requires");
-        db.execSQL("DROP TABLE IF EXISTS script_values");
-        onCreate(db);
+        // Migrate in place: enabled flags, script order and the whole GM value store of an
+        // existing 1.1.x install must survive the upgrade to the bundled scripts.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE scripts ADD COLUMN bundle_hash TEXT");
+        }
     }
 
     /**
@@ -164,8 +131,8 @@ final class ScriptStore extends SQLiteOpenHelper {
         }
     }
 
-    List<Row> loadAllMeta() {
-        List<Row> out = new ArrayList<>();
+    public List<ScriptRow> loadAllMeta() {
+        List<ScriptRow> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT " + META_COLUMNS + " FROM scripts ORDER BY ord ASC", null)) {
             while (c.moveToNext()) {
@@ -175,7 +142,7 @@ final class ScriptStore extends SQLiteOpenHelper {
         return out;
     }
 
-    Row loadMeta(String id) {
+    public ScriptRow loadMeta(String id) {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT " + META_COLUMNS + " FROM scripts WHERE id = ?", new String[]{id})) {
             if (c.moveToFirst()) {
@@ -185,30 +152,100 @@ final class ScriptStore extends SQLiteOpenHelper {
         return null;
     }
 
+    /**
+     * Android's CursorWindow is ~2MB. The bundled MWITools is 2.1MB after the mwi-ui
+     * changes, so a plain {@code SELECT code} throws SQLiteBlobTooBigException. Read the
+     * text in {@link #TEXT_CHUNK_CHARS}-character pieces via length() + substr() instead
+     * (SQLite substr() is 1-based and counts characters, so multi-byte text is not split
+     * mid-character and the result is byte-for-byte the stored string).
+     */
     String loadCode(String id) {
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT code FROM scripts WHERE id = ? AND installed = 1", new String[]{id})) {
-            if (c.moveToFirst()) {
-                return c.getString(0);
+        SQLiteDatabase db = getReadableDatabase();
+        long length;
+        try (Cursor c = db.rawQuery(
+                "SELECT length(code) FROM scripts WHERE id = ? AND installed = 1",
+                new String[]{id})) {
+            if (!c.moveToFirst()) {
+                return null;
             }
+            if (c.isNull(0)) {
+                return null;
+            }
+            length = c.getLong(0);
         }
-        return null;
+        return readChunkedText(db,
+                "SELECT substr(code, ?, ?) FROM scripts WHERE id = ? AND installed = 1",
+                new String[]{id}, length);
     }
 
+    /**
+     * Same CursorWindow-safe read for {@code @require} bodies (the URL is small and is
+     * read normally; each code body is read in chunks in position ASC order).
+     */
     List<RequireRow> loadRequires(String id) {
         List<RequireRow> out = new ArrayList<>();
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT url, code FROM requires WHERE script_id = ? ORDER BY position ASC",
-                new String[]{id})) {
+        SQLiteDatabase db = getReadableDatabase();
+        List<Object[]> rows = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT position, url, length(code) FROM requires WHERE script_id = ?"
+                        + " ORDER BY position ASC", new String[]{id})) {
             while (c.moveToNext()) {
-                out.add(new RequireRow(c.getString(0), c.getString(1)));
+                rows.add(new Object[]{c.getInt(0), c.getString(1),
+                        c.isNull(2) ? -1L : c.getLong(2)});
             }
+        }
+        for (Object[] r : rows) {
+            int position = (Integer) r[0];
+            String url = (String) r[1];
+            long length = (Long) r[2];
+            String code = readChunkedText(db,
+                    "SELECT substr(code, ?, ?) FROM requires"
+                            + " WHERE script_id = ? AND position = ?",
+                    new String[]{id, Integer.toString(position)}, length);
+            out.add(new RequireRow(url, code));
         }
         return out;
     }
 
-    List<Row> loadEnabledInstalled() {
-        List<Row> out = new ArrayList<>();
+    /** 256K characters per read keeps every CursorWindow row far below the ~2MB limit. */
+    private static final int TEXT_CHUNK_CHARS = 256 * 1024;
+
+    /**
+     * Reads a long TEXT value through a sequence of substr() queries. {@code sql} must
+     * start with two placeholders for (1-based offset, character count) followed by
+     * {@code trailingArgs}. {@code lengthChars < 0} means SQL NULL.
+     */
+    private static String readChunkedText(SQLiteDatabase db, String sql, String[] trailingArgs,
+                                          long lengthChars) {
+        if (lengthChars < 0) {
+            return null;
+        }
+        if (lengthChars == 0) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder((int) Math.min(lengthChars, 16L * 1024 * 1024));
+        for (long offset = 0; offset < lengthChars; offset += TEXT_CHUNK_CHARS) {
+            String[] args = new String[2 + trailingArgs.length];
+            args[0] = Long.toString(offset + 1); // SQLite substr() is 1-based
+            args[1] = Integer.toString(TEXT_CHUNK_CHARS);
+            System.arraycopy(trailingArgs, 0, args, 2, trailingArgs.length);
+            String part;
+            try (Cursor c = db.rawQuery(sql, args)) {
+                if (!c.moveToFirst() || c.isNull(0)) {
+                    break;
+                }
+                part = c.getString(0);
+            }
+            if (part == null) {
+                break;
+            }
+            sb.append(part);
+        }
+        return sb.toString();
+    }
+
+    List<ScriptRow> loadEnabledInstalled() {
+        List<ScriptRow> out = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT " + META_COLUMNS + " FROM scripts"
                         + " WHERE installed = 1 AND enabled = 1 ORDER BY ord ASC", null)) {
@@ -219,21 +256,21 @@ final class ScriptStore extends SQLiteOpenHelper {
         return out;
     }
 
-    boolean hasInstalled() {
+    public boolean hasInstalled() {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT 1 FROM scripts WHERE installed = 1 LIMIT 1", null)) {
             return c.moveToFirst();
         }
     }
 
-    boolean hasReady() {
+    public boolean hasReady() {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT 1 FROM scripts WHERE installed = 1 AND enabled = 1 LIMIT 1", null)) {
             return c.moveToFirst();
         }
     }
 
-    int countReady() {
+    public int countReady() {
         try (Cursor c = getReadableDatabase().rawQuery(
                 "SELECT COUNT(*) FROM scripts WHERE installed = 1 AND enabled = 1", null)) {
             return c.moveToFirst() ? c.getInt(0) : 0;
@@ -250,7 +287,7 @@ final class ScriptStore extends SQLiteOpenHelper {
      * Records the outcome of a metadata check. {@code error == null} clears the previous
      * error. URL arguments are optional (null keeps the current value).
      */
-    void recordCheck(String id, long at, String error, String updateUrl, String downloadUrl) {
+    public void recordCheck(String id, long at, String error, String updateUrl, String downloadUrl) {
         ContentValues v = new ContentValues();
         v.put("last_checked_at", at);
         if (error == null) {
@@ -268,11 +305,12 @@ final class ScriptStore extends SQLiteOpenHelper {
     }
 
     /**
-     * Atomically replaces the installed body + requires for a script and persists the
-     * metadata parsed from the downloaded source. The {@code enabled} flag (and all GM
-     * values) is preserved across upgrades.
+     * Atomically replaces the installed body + requires for a script and persists its
+     * metadata + bundle fingerprint (1.2.0: called by {@link BuiltinSeeder} only; the
+     * source of truth is the APK bundle). The caller carries the {@code enabled} flag and
+     * order forward in {@code r}; the separate GM value table is never touched here.
      */
-    void saveInstalled(Row r, List<RequireRow> requires) {
+    public void saveInstalled(ScriptRow r, List<RequireRow> requires) {
         SQLiteDatabase db = getWritableDatabase();
         long now = System.currentTimeMillis();
         db.beginTransaction();
@@ -285,6 +323,7 @@ final class ScriptStore extends SQLiteOpenHelper {
                 }
             }
             ContentValues v = new ContentValues();
+            v.put("ord", r.ord);
             v.put("name", r.name);
             v.put("version", r.version);
             v.put("description", r.description);
@@ -301,16 +340,16 @@ final class ScriptStore extends SQLiteOpenHelper {
             v.put("match_json", r.matchJson);
             v.put("meta_text", r.metaText);
             v.put("code", r.code);
+            v.put("bundle_hash", r.bundleHash);
+            v.put("enabled", r.enabled ? 1 : 0);
             v.put("installed", 1);
-            v.put("last_checked_at", r.lastCheckedAt > 0 ? r.lastCheckedAt : now);
+            v.put("last_checked_at", r.lastCheckedAt);
             v.put("installed_at", previousInstalledAt > 0 ? previousInstalledAt : now);
             v.put("updated_at", now);
             v.putNull("error");
             int updated = db.update("scripts", v, "id = ?", new String[]{r.id});
             if (updated == 0) {
                 v.put("id", r.id);
-                v.put("enabled", 1);
-                v.put("ord", r.ord);
                 db.insertOrThrow("scripts", null, v);
             }
             db.delete("requires", "script_id = ?", new String[]{r.id});
@@ -461,8 +500,8 @@ final class ScriptStore extends SQLiteOpenHelper {
 
     // ------------------------------------------------------------------ helpers
 
-    private static Row readMetaRow(Cursor c) {
-        Row r = new Row();
+    private static ScriptRow readMetaRow(Cursor c) {
+        ScriptRow r = new ScriptRow();
         r.id = c.getString(0);
         r.ord = c.getInt(1);
         r.name = c.getString(2);
@@ -486,6 +525,7 @@ final class ScriptStore extends SQLiteOpenHelper {
         r.installedAt = c.getLong(20);
         r.updatedAt = c.getLong(21);
         r.error = c.getString(22);
+        r.bundleHash = c.getString(23);
         return r;
     }
 

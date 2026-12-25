@@ -53,7 +53,6 @@ public final class NotificationHelper {
 
     private static final int REQUEST_CONTENT = 2101;
     private static final int REQUEST_UPDATE_CONTENT = 2201;
-    private static final int REQUEST_UPDATE_ACTION = 2202;
     private static final int REQUEST_SCRIPT_CONTENT = 2301;
 
     private NotificationHelper() {
@@ -130,18 +129,8 @@ public final class NotificationHelper {
         return new Intent(context, MainActivity.class).addFlags(launchFlags());
     }
 
-    private static Intent reloadIntent(Context context) {
-        return new Intent(context, MainActivity.class)
-                .addFlags(launchFlags())
-                .putExtra(MainActivity.EXTRA_RELOAD, true);
-    }
-
     private static PendingIntent getActivity(Context context, int requestCode, Intent intent) {
         return PendingIntent.getActivity(context, requestCode, intent, pendingFlags());
-    }
-
-    private static PendingIntent reloadPendingIntent(Context context, int requestCode) {
-        return getActivity(context, requestCode, reloadIntent(context));
     }
 
     /**
@@ -209,17 +198,26 @@ public final class NotificationHelper {
                 .build();
     }
 
-    /** Shows (or replaces) the script-upgrade notification. Tapping it reloads the game. */
+    /**
+     * Shows (or replaces) the script-update REMINDER (1.2.0). This is notification
+     * only: there is no "重新载入" action and tapping the notification simply
+     * opens the app; it never forces a reload and nothing is downloaded or
+     * applied. Deduplication of repeated reminders lives in App.finishRefresh().
+     *
+     * @return true when the notification was actually posted; false when the
+     *         permission is missing or posting failed (the caller should then
+     *         not mark this batch as already reminded).
+     */
     @SuppressLint("MissingPermission")
-    public static void showUpdateNotification(Context context, String text) {
+    public static boolean showUpdateNotification(Context context, String text) {
         ensureChannels(context);
         if (!canPostNotifications(context)) {
             Log.i(TAG, "Notification permission not granted; skipping update notification");
-            return;
+            return false;
         }
         String body = text == null ? "" : text;
-        PendingIntent contentIntent = reloadPendingIntent(context, REQUEST_UPDATE_CONTENT);
-        PendingIntent actionIntent = reloadPendingIntent(context, REQUEST_UPDATE_ACTION);
+        PendingIntent contentIntent = getActivity(
+                context, REQUEST_UPDATE_CONTENT, openAppIntent(context));
         Notification notification = new NotificationCompat.Builder(context, CHANNEL_UPDATES)
                 .setSmallIcon(R.drawable.ic_stat_mwi)
                 .setContentTitle(context.getString(R.string.update_notification_title))
@@ -230,12 +228,13 @@ public final class NotificationHelper {
                 .setOnlyAlertOnce(false)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .addAction(0, context.getString(R.string.notification_reload), actionIntent)
                 .build();
         try {
             NotificationManagerCompat.from(context).notify(UPDATE_NOTIFICATION_ID, notification);
+            return true;
         } catch (Throwable t) {
             Log.w(TAG, "Unable to show update notification", t);
+            return false;
         }
     }
 

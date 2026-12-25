@@ -125,13 +125,28 @@ info.push({
   sha256: createHash("sha256").update(readFileSync(APK)).digest("hex"),
 });
 
-// A. no userscript bodies / local game html / attachment names
+// A. userscript assets. Since 1.2.0 the 6 scripts + their 5 @require bodies are
+// INTENTIONALLY built in (user request "脚本固化到 app 中"). Older 1.1.x builds
+// shipped only mwi-bootstrap.js and were checked to contain no script body.
+const builtinUsers = entries.filter((e) => /^assets\/scripts\/[^/]+\.user\.js$/.test(e));
+const builtinMode = builtinUsers.length > 0;
 const badNames = entries.filter((e) =>
-  /(\.user\.js|\.meta\.js|\.user\(1\)\.js|(^|\/)game\.html)$/i.test(e),
+  /(\.meta\.js|\.user\(1\)\.js|(^|\/)game\.html)$/i.test(e) ||
+  (/\.user\.js$/i.test(e) && !/^assets\/scripts\/[^/]+\.user\.js$/.test(e)),
 );
 if (badNames.length) fail(`APK contains forbidden script/html entries: ${badNames.join(", ")}`);
 const assetEntries = entries.filter((e) => e.startsWith("assets/"));
-info.push({ assetEntries });
+info.push({ assetEntries, builtinMode });
+if (builtinMode) {
+  const expectedIds = ["edible", "labyrinth", "combat-bridge", "mwitools", "ranged", "sunny"];
+  const missing = expectedIds.filter((id) => !builtinUsers.includes(`assets/scripts/${id}.user.js`));
+  if (missing.length) fail(`builtin userscript assets missing: ${missing.join(", ")}`);
+  const builtinRequires = entries.filter((e) => e.startsWith("assets/scripts/requires/") && /\.js$/.test(e));
+  if (!entries.includes("assets/mwi-bootstrap.js")) fail("builtin mode: assets/mwi-bootstrap.js missing");
+  if (builtinRequires.length < 5) fail(`builtin mode: expected >=5 @require bodies under assets/scripts/requires/, got ${builtinRequires.length}`);
+  if (!entries.includes("assets/scripts/require-map.txt")) warn("builtin mode: assets/scripts/require-map.txt missing");
+  info.push({ builtinUsers, builtinRequires });
+}
 
 // B. scan every uncompressed entry for source fingerprints and exact source hashes
 const shaHits = [];
@@ -159,9 +174,18 @@ for (const e of entries) {
   }
 }
 info.push({ scannedBytes });
-if (shaHits.length) fail(`APK contains a full source script (exact sha256): ${JSON.stringify(shaHits)}`);
-if (fpSamples.length) fail(`APK contains source-script body fingerprints: ${JSON.stringify(fpSamples)}`);
-if (!fpSamples.length && !shaHits.length) info.push("script-body scan: no fingerprints of the 6 source scripts found in any APK entry");
+if (builtinMode) {
+  // Embedded scripts are expected. Any source body OUTSIDE assets/scripts/ is not.
+  const unexpectedSha = shaHits.filter((h) => !/^assets\/scripts\//.test(h.entry));
+  const unexpectedFp = fpSamples.filter((h) => !/^assets\/scripts\//.test(h.entry));
+  if (unexpectedSha.length) fail(`script body found outside assets/scripts: ${JSON.stringify(unexpectedSha)}`);
+  if (unexpectedFp.length) fail(`source-script fingerprints outside assets/scripts: ${JSON.stringify(unexpectedFp)}`);
+  info.push(`script-body scan: builtin mode; ${shaHits.length} exact source hash hits and ${fpSamples.length} fingerprint hits under assets/scripts (expected), 0 outside`);
+} else {
+  if (shaHits.length) fail(`APK contains a full source script (exact sha256): ${JSON.stringify(shaHits)}`);
+  if (fpSamples.length) fail(`APK contains source-script body fingerprints: ${JSON.stringify(fpSamples)}`);
+  if (!fpSamples.length && !shaHits.length) info.push("script-body scan: no fingerprints of the 6 source scripts found in any APK entry");
+}
 
 // C. tool-based manifest checks
 const aapt = findTool("aapt2") || findTool("aapt");
