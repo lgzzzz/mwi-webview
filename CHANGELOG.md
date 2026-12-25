@@ -12,7 +12,6 @@
 - 文档归拢到 `docs/`：架构、构建、签名、模拟器、测试、DPS 归因与设计稿；QA 文档与脚本移入 `docs/qa/`。
 - 签名配置改读仓库根目录的 `keystore.properties`（已忽略），并提供 `keystore.properties.example` 示例；签名材料仍为 `keystore/mwi-shell-release.jks`。
 - 新增 `.editorconfig` 与 `.gitattributes` 的 Kotlin DSL / Kotlin 脚本规则，统一缩进、换行与行尾空白。
-- 新增 GitHub Actions Android CI：在 push 到 `main` 与 pull request 时运行单元测试、Node bootstrap 测试并构建、上传 debug APK。
 - GitHub 仓库改名为 [lgzzzz/mwi-webview](https://github.com/lgzzzz/mwi-webview)；本地工程目录名与 APK 文件名保持不变。
 
 ## [1.2.1] - 2026-12-24
