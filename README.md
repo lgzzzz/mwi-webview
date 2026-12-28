@@ -8,23 +8,23 @@
 版本检查只提醒有新版本，不下载正文、不写脚本、不自动升级。脚本管理里可以逐个开关，也可以执行
 脚本注册的菜单命令。
 
-**当前版本：1.2.1（versionCode 13）**  
-**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.2.1.apk` · Android 8.0+ · 约 7.0 MB（7,328,676 字节）  
-**SHA-256：** `fe6d2983f27601dcc440579e625bb5edd24f4cbb680c5d8dd3ea82b052f50430`
+**当前版本：1.3.0（versionCode 14）**<br>
+**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.3.0.apk` · Android 8.0+ · 约 7.0 MB（7,382,154 字节）<br>
+**SHA-256：** `19ef8f492c1ee6c84224ef935442e7307a766b604b6c42552953a585789ec523`
 
 校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录的调试包
-`dist/mwi-shell-1.2.1-debug.apk`（8,838,182 字节，SHA-256
-`315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`，允许 WebView DevTools）
-和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；升级请使用 1.2.1。
-1.2.0 是已被取代的 FAIL 中间版，不要安装；1.1.6 仅包含长按不复制的热修复。
+`dist/mwi-shell-1.3.0-debug.apk`（8,878,470 字节，SHA-256
+`b1e558facbdda49ef3330143003c13d2f149e5987c37dbbaa3121a816b93058f`，允许 WebView DevTools）
+和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；升级请使用 1.3.0。
+1.2.1 是上一版（versionCode 13）；1.2.0 是已被取代的 FAIL 中间版，不要安装；1.1.6 仅包含长按不复制的热修复。
 
 ## 安装与首次使用
 
-1. 先在本地按「验证与开发」的从源码构建步骤生成 `dist/mwi-shell-1.2.1.apk`。把该 APK 传到手机，
-   用文件管理器打开，允许“安装未知应用”后安装。也可以用 `adb install -r dist/mwi-shell-1.2.1.apk`。
+1. 先在本地按「验证与开发」的从源码构建步骤生成 `dist/mwi-shell-1.3.0.apk`。把该 APK 传到手机，
+   用文件管理器打开，允许“安装未知应用”后安装。也可以用 `adb install -r dist/mwi-shell-1.3.0.apk`。
    已安装旧版时可以直接覆盖安装，数据和登录状态保留。
-2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层只显示
-   “正在准备内置脚本…”，把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
+2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层显示
+   “启动日志”（见下一节），把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
    初始化失败，可以点“重试”再次初始化，或“仍然进入游戏”（脚本可能不可用）。
 3. 页面会进入 Milky Way Idle。未登录时游戏会先回到官网首页，用页面上的 **Login** 登录一次；
    登录会话保存在 WebView 中。每次启动都会重新加载上面的固定链接。
@@ -38,6 +38,22 @@
 
 要**停止应用**：在下拉操作区打开 **更多 → 退出游戏**（会有确认），或连续按两次返回键，或从最近
 任务里划掉应用。按 Home、切换应用、息屏不会停止保活。不要用系统“强行停止”，它会直接结束进程。
+
+## 启动日志
+
+每次启动（冷启动、下拉操作区或更新通知触发的重新载入，以及渲染进程重建后）加载层显示
+「启动日志」面板：顶部是实时总耗时和当前进行中的项，下面按顺序列出各处理项与耗时——应用初始化、
+界面初始化、创建 WebView、准备内置脚本、安装脚本注入、发起页面加载、页面脚本引导、各已启用脚本
+（按 `@run-at` 顺序，显示名称与版本）、页面 DOM 就绪、游戏页面加载。状态符号：○ 等待、▶ 进行中
+（加粗）、✓ 完成、– 跳过、✗ 失败。后台的脚本版本检查显示为灰显的“后台·不阻塞”，不计入总耗时，
+也不阻塞启动。页面加载完成后若仍有脚本未上报结果，最多再等 2 秒，超时的脚本标记为跳过。
+
+全部处理项完成后，面板显示“启动完成 · 总耗时 …（点击收起）”，保持约 2 秒后自动收起，也可以点击
+面板任意处立即收起，露出游戏页面。启动失败时：页面加载失败、HTTP/SSL 错误或渲染进程崩溃会进入
+原有错误层（可重试），未完成的处理项标记为 ✗；内置脚本初始化失败时仍显示“重试 / 仍然进入游戏”
+入口，对应处理项标记为 ✗，启动总耗时包含你停在失败层的时间。面板行内只显示状态、名称与耗时，
+失败原因不在此处展开（`adb logcat -s MwiMain:I MWIEngine:I` 的 `[startup]` 日志里有详情；脚本错误
+仍可在脚本管理中查看）。
 
 ## 操作区：从页面顶部触发区继续下拉
 
@@ -240,7 +256,10 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 `docs/qa/REPORT.md` 记录最初的逐项验收与实测证据。`docs/qa/` 下的报告与脚本保留在仓库中；
 `docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
-**1.2.1 的最终 QA 验收结论为 PASS**，详见
+**1.3.0 的 QA 验收结论为 PASS**，详见
+[docs/qa/ADDENDUM-1.3.0.md](docs/qa/ADDENDUM-1.3.0.md)（新增启动日志；JUnit 64 项 / Node 19 项，
+Android 15 / API 35 模拟器冷启动、自动/点击收起、重新载入与 M1 边界修复复验）。
+**1.2.1 的 QA 验收结论为 PASS**（历史），详见
 [docs/qa/ADDENDUM-1.2.1.md](docs/qa/ADDENDUM-1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
 release 冷启动实测）。1.2.0 的验收为 **FAIL**：内置 MWITools 的 2,104,117 B 正文整行读取超过
 Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWITools 没有运行；
@@ -251,7 +270,9 @@ Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWIT
 [docs/qa/ADDENDUM-1.1.3.md](docs/qa/ADDENDUM-1.1.3.md)（PASS），更早见
 [docs/qa/ADDENDUM-1.0.3.md](docs/qa/ADDENDUM-1.0.3.md)。
 
-1.2.1 的本轮验证覆盖：全新数据 + 飞行模式离线 seed（seed 6 个，恢复网络后 6 脚本全
+1.3.0 的本轮验证覆盖：启动日志面板（处理项清单 / 当前项 / 每项耗时 / 实时总耗时 / 后台检查灰显）、
+2 秒自动收起与点击收起、`EXTRA_RELOAD` 重新载入新一轮、M1 边界（`onPageFinished` 等待脚本期间
+顶层跳转）动态复现与修复复验。1.2.1 的历史验证覆盖：全新数据 + 飞行模式离线 seed（seed 6 个，恢复网络后 6 脚本全
 start/ok）、seed 幂等；1.1.6→1.2.1 升级 seed 写入 6 个脚本，sunny 的停用状态保留，
 `script_values` 427 项不变，boot scripts=5 → 重新启用 sunny 后 6 个全部 ok，无
 `SQLiteBlobTooBigException` / scriptError；版本检查只提醒（26.4.25 → 26.4.27/28 的通知 1002
@@ -261,10 +282,14 @@ G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全�
 WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
 
 ```sh
-tools/build.sh test   # JUnit 45 项 + Node bootstrap 16 项
+tools/build.sh test   # JUnit 64 项（1 项可选在线源检查跳过）+ Node bootstrap 19 项（2 项可选跳过）
 ```
 
-1.2.1 未验证 / 残余风险（详见 [1.2.1 QA 报告](docs/qa/ADDENDUM-1.2.1.md)）：**未登录真实游戏**，
+1.3.0 未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
+后台版本检查若在启动完成后才结束，完成态面板不会刷新该行；慢网络下 `onPageFinished` 可迟至约 84 秒才触发，
+期间面板一直显示“游戏页面加载”（沿用既有加载完成边界）；页面错误层 / 渲染进程崩溃 / seed 失败路径为
+静态审查与既有单测覆盖，未在模拟器动态触发。其余限制沿用 [1.2.1 QA 报告](docs/qa/ADDENDUM-1.2.1.md)：
+**未登录真实游戏**，
 未登录首页没有 `.GamePage_*` DOM，`#mwitools-procurement-host` 不会挂载（character-scope），
 真实 React 游戏 DOM、真实 WebSocket 战斗消息下的归因与 DPS 汇总未验证（harness 是 jsdom +
 合成向量）；30 分钟后台定时检查 / 跨进程去重未实测；seed 失败路径只在 JUnit 覆盖；三键导航
@@ -280,8 +305,8 @@ git clone https://github.com/lgzzzz/mwi-webview.git mwi-webview
 cd mwi-webview
 source tools/android-env.sh
 tools/build.sh test      # JUnit + Node 测试
-tools/build.sh debug     # 生成 dist/mwi-shell-1.2.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
-tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.2.1.apk
+tools/build.sh debug     # 生成 dist/mwi-shell-1.3.0-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
+tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.3.0.apk
 ```
 
 `dist/` 是本地构建输出，已 gitignore、不入库。构建 release 前，先从私有备份恢复

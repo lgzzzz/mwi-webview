@@ -65,6 +65,7 @@ final class GmBridge {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private volatile boolean closed;
+    private volatile PageTraceListener pageTraceListener;
 
     private final Object menuLock = new Object();
     private final LinkedHashMap<String, MenuCommand> menuCommands = new LinkedHashMap<>();
@@ -89,6 +90,7 @@ final class GmBridge {
 
     void close() {
         closed = true;
+        pageTraceListener = null;
         for (ActiveCall a : activeCalls.values()) {
             a.userAborted = true;
             try {
@@ -103,6 +105,10 @@ final class GmBridge {
         pageErrors.clear();
     }
 
+    void setPageTraceListener(PageTraceListener listener) {
+        this.pageTraceListener = listener;
+    }
+
     // ------------------------------------------------------------------ page lifecycle
 
     /** Called by the bootstrap at every top-frame document start. Old page state is void. */
@@ -113,6 +119,7 @@ final class GmBridge {
         }
         pageErrors.clear();
         Log.i(TAG, "pageBoot");
+        notifyPageTrace("-", "pageBoot", "");
     }
 
     @JavascriptInterface
@@ -120,6 +127,22 @@ final class GmBridge {
         String line = "scriptEvent " + scriptId + " " + event
                 + (detail == null || detail.isEmpty() ? "" : " " + ScriptStore.truncate(detail, 2000));
         Log.i(TAG, line);
+        notifyPageTrace(scriptId, event, detail);
+    }
+
+    /** Delivers a trace event on the JavaBridge thread; listener failures never escape. */
+    private void notifyPageTrace(String scriptId, String event, String detail) {
+        if (closed) {
+            return;
+        }
+        PageTraceListener listener = pageTraceListener;
+        if (listener == null) {
+            return;
+        }
+        try {
+            listener.onPageEvent(scriptId, event, detail);
+        } catch (Throwable ignored) {
+        }
     }
 
     @JavascriptInterface

@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.Log;
 
@@ -31,6 +32,8 @@ import java.util.function.Consumer;
 public final class App extends Application {
 
     private static final String TAG = "MwiApp";
+    /** Startup log lines share the activity tag so logcat can follow one timeline. */
+    private static final String STARTUP_LOG_TAG = "MwiMain";
     private static final String PREFS_NAME = "mwi_runtime";
     private static final String PREF_LAST_CHECK_STARTED = "last_check_started_at";
     private static final String PREF_NOTIFICATION_PROMPTED = "notification_prompted";
@@ -49,6 +52,13 @@ public final class App extends Application {
 
     private SharedPreferences prefs;
     private volatile UserscriptEngine engine;
+    /** Process-level startup trace owned by the app; replaced on reload/rebuilds. */
+    private volatile StartupTrace startupTrace;
+    /**
+     * Trace that actually initiated the in-flight script refresh. Saved at start so
+     * a refresh that completes after a reload cannot be recorded on the new trace.
+     */
+    private volatile StartupTrace versionCheckTrace;
     private boolean checkInFlight;
     private long lastCheckStartedAt;
     private WeakReference<MainActivity> resumedActivity;
@@ -56,6 +66,13 @@ public final class App extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        // 1.2.1: startup trace starts as early as possible in the process lifecycle.
+        long startupBeginMs = SystemClock.elapsedRealtime();
+        final StartupTrace trace = new StartupTrace(startupBeginMs);
+        startupTrace = trace;
+        trace.defineStep("app.init", getString(R.string.startup_step_app_init), false);
+        trace.startStep("app.init");
+        Log.i(STARTUP_LOG_TAG, "[startup] start app.init");
         // 1.1.5: the app always uses the dark (night) theme, regardless of
         // the system setting and without a user-facing theme switch. The night
         // palette lives in res/values-night (AppCompat resolves it).
@@ -64,6 +81,10 @@ public final class App extends Application {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         lastCheckStartedAt = prefs.getLong(PREF_LAST_CHECK_STARTED, 0L);
         NotificationHelper.ensureChannels(this);
+        trace.finishStep("app.init", StartupTrace.Status.DONE,
+                getString(R.string.startup_detail_app_init));
+        Log.i(STARTUP_LOG_TAG,
+                "[startup] app.init done " + trace.getElapsedMs("app.init") + " ms");
     }
 
     public static App from(Context context) {
@@ -83,6 +104,23 @@ public final class App extends Application {
 
     public void setEngine(UserscriptEngine newEngine) {
         engine = newEngine;
+    }
+
+    /** Current process-level startup trace (read-only snapshot access). */
+    public StartupTrace getStartupTrace() {
+        return startupTrace;
+    }
+
+    /**
+     * Starts a fresh startup trace from "now" and makes it current. Used by the
+     * activity for explicit reloads and renderer rebuilds. An in-flight version
+     * check keeps its reference to the old trace and will not touch the new one.
+     */
+    public synchronized StartupTrace restartStartupTrace() {
+        StartupTrace trace = new StartupTrace(SystemClock.elapsedRealtime());
+        startupTrace = trace;
+        Log.i(STARTUP_LOG_TAG, "[startup] new trace started at " + trace.getStartedAtMs());
+        return trace;
     }
 
     public void setResumedActivity(MainActivity activity) {
@@ -146,6 +184,19 @@ public final class App extends Application {
         lastCheckStartedAt = System.currentTimeMillis();
         prefs.edit().putLong(PREF_LAST_CHECK_STARTED, lastCheckStartedAt).apply();
         Log.i(TAG, "Script refresh started");
+        // 1.2.1: record the background version check only on a not-yet-completed
+        // current trace. Never let the network check block or extend the startup
+        // total (background steps are excluded by StartupTrace).
+        final StartupTrace trace = startupTrace;
+        if (trace != null && !trace.isCompleted()) {
+            trace.defineStep("bg.version_check",
+                    getString(R.string.startup_step_version_check), true);
+            trace.startStep("bg.version_check");
+            versionCheckTrace = trace;
+            Log.i(STARTUP_LOG_TAG, "[startup] bg.version_check started");
+        } else {
+            versionCheckTrace = null;
+        }
         try {
             current.refresh(true, result -> {
                 if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -167,6 +218,39 @@ public final class App extends Application {
 
     private void finishRefresh(RefreshResult result) {
         checkInFlight = false;
+        final StartupTrace trace = versionCheckTrace;
+        versionCheckTrace = null;
+        // Finish the step on the trace that actually started the check. A completed
+        // trace allows background steps to finish (its frozen total is unchanged);
+        // a restarted trace keeps its old reference and is never confused with the
+        // new current trace.
+        if (trace != null) {
+            if (result == null) {
+                trace.finishStep("bg.version_check", StartupTrace.Status.FAILED,
+                        getString(R.string.startup_version_check_detail_failed));
+                Log.i(STARTUP_LOG_TAG, "[startup] bg.version_check failed");
+            } else {
+                int updateCount = result.availableUpdates == null
+                        ? 0 : result.availableUpdates.size();
+                int errorCount = result.errors == null ? 0 : result.errors.size();
+                String detail;
+                if (updateCount > 0 && errorCount > 0) {
+                    detail = getString(R.string.startup_version_check_detail_mixed,
+                            updateCount, errorCount);
+                } else if (updateCount > 0) {
+                    detail = getString(R.string.startup_version_check_detail_updates,
+                            updateCount);
+                } else if (errorCount > 0) {
+                    detail = getString(R.string.startup_version_check_detail_errors,
+                            errorCount);
+                } else {
+                    detail = getString(R.string.startup_version_check_detail_up_to_date);
+                }
+                trace.finishStep("bg.version_check", StartupTrace.Status.DONE, detail);
+                Log.i(STARTUP_LOG_TAG, "[startup] bg.version_check done " + detail
+                        + " elapsed=" + trace.getElapsedMs("bg.version_check") + " ms");
+            }
+        }
         final List<Consumer<RefreshResult>> waiters = new ArrayList<>(pendingWaiters);
         pendingWaiters.clear();
 

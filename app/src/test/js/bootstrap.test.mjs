@@ -712,6 +712,117 @@ test('GM_notification / GM_openInTab / GM_setClipboard reach the host', () => {
   assert.deepEqual(page.host.clipboard, ['copied text']);
 });
 
+test('trace events: prepare precedes bundle lookup, start and ok per synchronous script', () => {
+  const page = makePage();
+  page.setScripts([
+    { id: 'trace1', runAt: 'document-start', version: '1.2.3', code: 'window.__trace1 = true;' },
+    { id: 'trace2', runAt: 'document-start', version: '2.0.0', code: 'window.__trace2 = true;' },
+  ]);
+  const eventsAtBundleRead = [];
+  const realGetBundle = page.host.getScriptBundle.bind(page.host);
+  page.host.getScriptBundle = (id) => {
+    eventsAtBundleRead.push({
+      id,
+      events: page.host.events.map((e) => [e.id, e.event]),
+    });
+    return realGetBundle(id);
+  };
+
+  page.boot();
+  assert.equal(page.win.__trace1, true);
+  assert.equal(page.win.__trace2, true);
+
+  // prepare is sent before getScriptBundle is called for every script.
+  assert.deepEqual(eventsAtBundleRead.map((r) => r.id), ['trace1', 'trace2']);
+  for (const read of eventsAtBundleRead) {
+    const last = read.events[read.events.length - 1];
+    assert.deepEqual(last, [read.id, 'prepare']);
+  }
+
+  assert.deepEqual(page.host.events.map((e) => [e.id, e.event]), [
+    ['-', 'boot'],
+    ['trace1', 'prepare'],
+    ['trace1', 'start'],
+    ['trace1', 'ok'],
+    ['trace2', 'prepare'],
+    ['trace2', 'start'],
+    ['trace2', 'ok'],
+  ]);
+  for (const id of ['trace1', 'trace2']) {
+    const seq = page.host.events.filter((e) => e.id === id).map((e) => e.event);
+    assert.deepEqual(seq, ['prepare', 'start', 'ok']);
+    assert.ok(seq.indexOf('prepare') < seq.indexOf('start'));
+    assert.ok(seq.indexOf('start') < seq.indexOf('ok'));
+  }
+  const prepared = page.host.events.find((e) => e.id === 'trace1' && e.event === 'prepare');
+  assert.equal(prepared.detail, 'runAt=document-start');
+});
+
+test('trace events: dom-ready fires once on DOMContentLoaded, not per idle script', async () => {
+  const page = makePage();
+  page.setScripts([
+    { id: 'idle1', runAt: 'document-idle', code: 'window.__idle1 = true;' },
+    { id: 'end', runAt: 'document-end', code: 'window.__endRan = true;' },
+    { id: 'idle2', runAt: 'document-idle', code: 'window.__idle2 = true;' },
+  ]);
+  page.boot();
+
+  // Before DOMContentLoaded only boot has been logged.
+  assert.equal(page.host.events.filter((e) => e.event === 'dom-ready').length, 0);
+  assert.deepEqual(page.host.events.map((e) => [e.id, e.event]), [['-', 'boot']]);
+
+  page.doc.readyState = 'interactive';
+  page.doc.dispatch('DOMContentLoaded');
+  await sleep(10);
+
+  assert.equal(page.win.__endRan, true);
+  assert.equal(page.win.__idle1, true);
+  assert.equal(page.win.__idle2, true);
+  assert.deepEqual(page.host.events.map((e) => [e.id, e.event]), [
+    ['-', 'boot'],
+    ['-', 'dom-ready'],
+    ['end', 'prepare'],
+    ['end', 'start'],
+    ['end', 'ok'],
+    ['idle1', 'prepare'],
+    ['idle1', 'start'],
+    ['idle1', 'ok'],
+    ['idle2', 'prepare'],
+    ['idle2', 'start'],
+    ['idle2', 'ok'],
+  ]);
+  const ready = page.host.events.filter((e) => e.event === 'dom-ready');
+  assert.equal(ready.length, 1);
+  assert.equal(ready[0].id, '-');
+  assert.equal(ready[0].detail, '');
+
+  // A second DOMContentLoaded dispatch must not emit another marker.
+  page.doc.dispatch('DOMContentLoaded');
+  await sleep(10);
+  assert.equal(page.host.events.filter((e) => e.event === 'dom-ready').length, 1);
+});
+
+test('trace events: dom-ready fires immediately once when the document is already ready', async () => {
+  const page = makePage({ readyState: 'complete' });
+  page.setScripts([
+    { id: 'startReady', runAt: 'document-start', code: 'window.__startReady = true;' },
+    { id: 'idleReady', runAt: 'document-idle', code: 'window.__idleReady = true;' },
+  ]);
+  page.boot();
+
+  assert.equal(page.win.__startReady, true);
+  assert.deepEqual(
+    page.host.events.filter((e) => e.event === 'dom-ready'),
+    [{ id: '-', event: 'dom-ready', detail: '' }],
+  );
+
+  await sleep(10);
+  assert.equal(page.win.__idleReady, true);
+  page.doc.dispatch('DOMContentLoaded');
+  await sleep(10);
+  assert.equal(page.host.events.filter((e) => e.event === 'dom-ready').length, 1);
+});
+
 // --------------------------------------------------------------------------- optional
 // These run only when the six current online sources are present at MWI_SOURCE_DIR
 // (default /private/tmp/mwi-source). They read the metadata header / source text, never

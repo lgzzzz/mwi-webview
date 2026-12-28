@@ -18,16 +18,16 @@
 - applicationId / namespace：`com.lgz.mwishell`
 - 应用名：`银河奶牛放置`
 - minSdk 26，compileSdk 35，targetSdk 35
-- versionCode 13，versionName `1.2.1`
+- versionCode 14，versionName `1.3.0`
 - Java 17 源码级别；Java/Kotlin 均可但请保持 Java 为主，避免额外插件。
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
 - 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`
 - 当前最终 APK（本地构建产物，`dist/` 已 gitignore、不入库，克隆后需按 README「验证与开发」构建）：
-  `dist/mwi-shell-1.2.1.apk`（7,328,676 B；SHA-256
-  `fe6d2983f27601dcc440579e625bb5edd24f4cbb680c5d8dd3ea82b052f50430`）
-- 调试包（同样是本地产物，不入库）：`dist/mwi-shell-1.2.1-debug.apk`（8,838,182 B；SHA-256
-  `315cb0b601b44c715855c6eb9c0fdb37d0e23481eefbed4e7eb79a3c6e1ab1bc`）
+  `dist/mwi-shell-1.3.0.apk`（7,382,154 B；SHA-256
+  `19ef8f492c1ee6c84224ef935442e7307a766b604b6c42552953a585789ec523`）
+- 调试包（同样是本地产物，不入库）：`dist/mwi-shell-1.3.0-debug.apk`（8,878,470 B；SHA-256
+  `b1e558facbdda49ef3330143003c13d2f149e5987c37dbbaa3121a816b93058f`）
 
 ## 工作分工与写作用域
 
@@ -320,12 +320,13 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
 ## 构建与验证
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
-- QA 的验收报告在 `docs/qa/REPORT.md`。1.2.1 最终验收 **PASS** 见 `docs/qa/ADDENDUM-1.2.1.md`；1.2.0 为
+- QA 的验收报告在 `docs/qa/REPORT.md`。1.3.0 验收 **PASS** 见 `docs/qa/ADDENDUM-1.3.0.md`（启动日志）；
+  1.2.1 最终验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.2.1.md`；1.2.0 为
   **FAIL** 历史（`docs/qa/ADDENDUM-1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
   各自 `docs/qa/ADDENDUM-*.md`。报告必须包含实测证据和残余风险。
-- 自动测试：JUnit 45 项（含 `CursorWindowChunkingGuardTest` 4 项）+ Node bootstrap 16 项
-  （`tools/build.sh test`）。1.2.1 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
+- 自动测试：JUnit 64 项（含 `StartupTraceTest` 19 项、`CursorWindowChunkingGuardTest` 4 项）+
+  Node bootstrap 19 项（`tools/build.sh test`）。1.3.0 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
   `#mwitools-procurement-host` 不挂载（character-scope），真实游戏 DOM / 真实战斗消息下的
   归因与 DPS 汇总未验证（harness 是 jsdom + 合成向量）；30 分钟后台检查、seed 失败路径等
   残余风险见报告。

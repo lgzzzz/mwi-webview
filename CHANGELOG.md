@@ -4,11 +4,17 @@
 
 版本标题中的日期取自对应的 QA 验收记录；QA 记录未给出日期的中间版本只写版本号。QA 结论为 FAIL 的中间版本已被后续版本取代，不应安装。
 
-## [Unreleased]
+## [1.3.0] - 2026-12-28
+
+QA 验收：[ADDENDUM-1.3.0](docs/qa/ADDENDUM-1.3.0.md)
+
+### 新增
+
+- 启动时加载层改为「启动日志」：按顺序显示处理项清单（应用/界面初始化、创建 WebView、准备并注入内置脚本、各已启用脚本、页面 DOM 就绪、游戏页面加载）、当前项与每项耗时、实时总耗时；全部完成后显示总耗时并停留约 2 秒自动收起，也可点击立即收起；后台脚本版本检查灰显且不阻塞启动；失败步骤以 ✗ 标出，页面出错仍进入原有错误层与重试入口。
 
 ### 变更
 
-- 仓库整理为 Android Studio 标准工程结构：Gradle 构建脚本迁移为 Kotlin DSL（`*.gradle.kts`），依赖与插件版本集中到 `gradle/libs.versions.toml`；应用版本保持 1.2.1 / versionCode 13。
+- 仓库整理为 Android Studio 标准工程结构：Gradle 构建脚本迁移为 Kotlin DSL（`*.gradle.kts`），依赖与插件版本集中到 `gradle/libs.versions.toml`。
 - 文档归拢到 `docs/`：架构、构建、签名、模拟器、测试、DPS 归因与设计稿；QA 文档与脚本移入 `docs/qa/`。
 - 签名配置改读仓库根目录的 `keystore.properties`（已忽略），并提供 `keystore.properties.example` 示例；签名材料仍为 `keystore/mwi-shell-release.jks`。
 - 新增 `.editorconfig` 与 `.gitattributes` 的 Kotlin DSL / Kotlin 脚本规则，统一缩进、换行与行尾空白。

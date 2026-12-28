@@ -39,7 +39,7 @@ tools/build.sh debug
 ```
 
 - `tools/build.sh test`：JUnit 单元测试 + Node bootstrap 测试。
-- `tools/build.sh debug`：生成 `dist/mwi-shell-1.2.1-debug.apk`。没有签名材料时用 Android 默认
+- `tools/build.sh debug`：生成 `dist/mwi-shell-1.3.0-debug.apk`。没有签名材料时用 Android 默认
   debug key（不能覆盖已安装的 release 包，签名不同）；有签名材料时与 release 同签名。
 - `local.properties` 不入库；需要时可在本机创建它指向自己的 SDK。
 
@@ -50,7 +50,7 @@ tools/build.sh debug
 
 ```bash
 chmod 600 keystore/mwi-shell-release.jks keystore.properties
-tools/build.sh release    # -> dist/mwi-shell-1.2.1.apk
+tools/build.sh release    # -> dist/mwi-shell-1.3.0.apk
 ```
 
 未恢复时 `tools/build.sh release` / `assembleRelease` 会明确报错并列出缺少的文件。签名材料绝不
@@ -84,12 +84,14 @@ tools/emulator.sh boot
 - [TESTING.md](TESTING.md)：测试说明
 - [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md)：DPS 归因规则、边界与合成测试
 - [qa/README.md](qa/README.md)：QA 文档结构与本地证据说明
-- [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)：1.2.1 QA 验收记录
+- [qa/ADDENDUM-1.3.0.md](qa/ADDENDUM-1.3.0.md)：1.3.0 QA 验收记录（当前）
+- [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)：1.2.1 QA 验收记录（历史）
 - [designs/README.md](designs/README.md)：设计稿
 
 ## 当前状态
 
-- 当前版本 1.2.1（versionCode 13），minSdk 26 / targetSdk 35 / compileSdk 35。
-- 1.2.1 的 QA 验收结论为 PASS（Android 15 / API 35 模拟器、WebView 124、release 冷启动），
-  详见 [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)。各版本 QA 摘要见
+- 当前版本 1.3.0（versionCode 14），minSdk 26 / targetSdk 35 / compileSdk 35。
+- 1.3.0 的 QA 验收结论为 PASS（启动日志；Android 15 / API 35 模拟器、WebView 124 冷启动实测），
+  详见 [qa/ADDENDUM-1.3.0.md](qa/ADDENDUM-1.3.0.md)。1.2.1 的 QA 验收为 PASS（历史），详见
+  [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)。各版本 QA 摘要见
   [README](../README.md) 的「验证与开发」。

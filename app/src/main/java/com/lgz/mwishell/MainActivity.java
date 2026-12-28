@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -51,6 +52,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -80,6 +82,8 @@ import com.lgz.mwishell.engine.ScriptRecord;
 import com.lgz.mwishell.engine.UserscriptEngine;
 
 import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -131,6 +135,13 @@ public final class MainActivity extends AppCompatActivity
     private static final int REQUEST_POST_NOTIFICATIONS = 2001;
     private static final long DOUBLE_BACK_EXIT_INTERVAL_MS = 2000L;
     private static final long RENDERER_REBUILD_DELAY_MS = 800L;
+    /** Startup log panel ticker interval while a startup trace is in progress. */
+    private static final long STARTUP_TICK_MS = 100L;
+    /** After onPageFinished, how long to wait for unfinished script steps. */
+    private static final long STARTUP_SCRIPT_WAIT_FALLBACK_MS = 2000L;
+    /** How long the completed startup summary stays visible before auto-hiding. */
+    private static final long STARTUP_PANEL_HOLD_MS = 2000L;
+    private static final int STARTUP_DETAIL_MAX_LEN = 160;
 
     private enum UiMode {
         /** Legacy pre-1.2.0 first-launch download state (unused: scripts are bundled). */
@@ -267,6 +278,10 @@ public final class MainActivity extends AppCompatActivity
     private View loadingOverlay;
     private ProgressBar loadingProgress;
     private TextView loadingText;
+    private TextView startupTotalView;
+    private TextView startupCurrentView;
+    private ScrollView startupLogScroll;
+    private LinearLayout startupLogList;
     private TextView loadingDetail;
     private View loadingActions;
     private MaterialButton retryFetchButton;
@@ -297,10 +312,76 @@ public final class MainActivity extends AppCompatActivity
     private Snackbar currentSnackbar;
     private boolean activityDestroying;
 
+    // Startup trace / log panel state (1.2.1)
+    private final Handler startupHandler = new Handler(Looper.getMainLooper());
+    private StartupTrace startupTrace;
+    /** Script step ids of the current page round, in display/execution order. */
+    private final List<String> traceScriptStepIds = new ArrayList<>();
+    private final Map<String, Long> scriptPrepareAtMs = new HashMap<>();
+    private final Map<String, Long> scriptStartAtMs = new HashMap<>();
+    private final Map<String, Long> scriptCompileMs = new HashMap<>();
+    private final Map<String, TextView> startupRowDurationViews = new HashMap<>();
+    private boolean startupTickerRunning;
+    private boolean startupAwaitingScripts;
+    private boolean startupCompletionShown;
+    private boolean startupPanelHoldActive;
+    private String lastStartupListSignature = "";
+
     private final Runnable rebuildRunnable = new Runnable() {
         @Override
         public void run() {
             rebuildWebViewAndLoad();
+        }
+    };
+
+    private final Runnable startupTickerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!startupTickerRunning) {
+                return;
+            }
+            StartupTrace trace = startupTrace;
+            if (!isAlive() || trace == null || trace.isCompleted()) {
+                stopStartupTicker();
+                return;
+            }
+            if (!buildStartupSignature(trace).equals(lastStartupListSignature)) {
+                refreshStartupUi();
+            } else {
+                updateStartupLiveTexts(trace);
+            }
+            if (startupTickerRunning) {
+                startupHandler.postDelayed(this, STARTUP_TICK_MS);
+            }
+        }
+    };
+
+    private final Runnable startupFallbackRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isAlive()) {
+                return;
+            }
+            if (!startupAwaitingScripts) {
+                return;
+            }
+            StartupTrace trace = startupTrace;
+            if (trace == null || trace.isCompleted()) {
+                return;
+            }
+            logStartup("script wait fallback (" + STARTUP_SCRIPT_WAIT_FALLBACK_MS
+                    + " ms), completing trace");
+            completeStartupTrace();
+        }
+    };
+
+    private final Runnable startupHideRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!startupCompletionShown || !isAlive()) {
+                return;
+            }
+            dismissStartupOverlay();
         }
     };
 
@@ -324,6 +405,22 @@ public final class MainActivity extends AppCompatActivity
             KeepAliveService.requestExit(this);
             return;
         }
+
+        // 1.2.1: cold start reuses App's trace (which already contains app.init
+        // from process start). A recreated activity in the same process starts a
+        // fresh trace so a finished trace is never reused.
+        App startupApp = App.from(this);
+        StartupTrace trace = startupApp.getStartupTrace();
+        if (trace == null || trace.isCompleted()) {
+            trace = startupApp.restartStartupTrace();
+        }
+        if (trace == null) {
+            trace = new StartupTrace();
+        }
+        startupTrace = trace;
+        trace.defineStep("ui.init", getString(R.string.startup_step_ui_init), false);
+        trace.startStep("ui.init");
+        logStartup("start ui.init");
 
         // Android 15 forces edge-to-edge for apps targeting 35. We opt in on older
         // versions too and apply WindowInsets padding to the root view.
@@ -390,6 +487,7 @@ public final class MainActivity extends AppCompatActivity
             pulldownContainer.setTriggerZoneHeightDp(pulldownTriggerSettings.getHeightDp());
         }
 
+        finishStartupStep(startupTrace, "ui.init", StartupTrace.Status.DONE, null);
         createWebViewAndEngine();
 
         if (launchIntent != null && launchIntent.getBooleanExtra(EXTRA_RELOAD, false)) {
@@ -450,6 +548,10 @@ public final class MainActivity extends AppCompatActivity
         loadingOverlay = findViewById(R.id.loading_overlay);
         loadingProgress = findViewById(R.id.loading_progress);
         loadingText = findViewById(R.id.loading_text);
+        startupTotalView = findViewById(R.id.startup_total);
+        startupCurrentView = findViewById(R.id.startup_current);
+        startupLogScroll = findViewById(R.id.startup_log_scroll);
+        startupLogList = findViewById(R.id.startup_log_list);
         loadingDetail = findViewById(R.id.loading_detail);
         loadingActions = findViewById(R.id.loading_actions);
         retryFetchButton = findViewById(R.id.retry_fetch);
@@ -461,6 +563,13 @@ public final class MainActivity extends AppCompatActivity
 
         retryFetchButton.setOnClickListener(v -> retryBuiltinSeed());
         enterAnywayButton.setOnClickListener(v -> enterAnyway());
+        loadingOverlay.setOnClickListener(v -> onStartupOverlayClicked());
+        if (startupLogScroll != null) {
+            startupLogScroll.setOnClickListener(v -> onStartupOverlayClicked());
+        }
+        if (startupLogList != null) {
+            startupLogList.setOnClickListener(v -> onStartupOverlayClicked());
+        }
         errorRetryButton.setOnClickListener(v -> {
             if (errorRetryAction != null) {
                 errorRetryAction.run();
@@ -492,6 +601,7 @@ public final class MainActivity extends AppCompatActivity
         // system bars back; restore the immersive game area.
         hideSystemBars();
         maybeCheckUpdatesOnForeground();
+        startStartupTickerIfNeeded();
     }
 
     /**
@@ -543,6 +653,9 @@ public final class MainActivity extends AppCompatActivity
     @Override
     protected void onPause() {
         App.from(this).clearResumedActivity(this);
+        // The startup log ticker only drives visible UI; stop it while paused and
+        // resume it from onResume when a startup round is still in progress.
+        stopStartupTicker();
         super.onPause();
         // IMPORTANT: do NOT call webView.onPause(), webView.pauseTimers(), finish(),
         // or stop the foreground service here. Home / app switching / screen off
@@ -578,6 +691,8 @@ public final class MainActivity extends AppCompatActivity
     @Override
     protected void onDestroy() {
         activityDestroying = true;
+        stopStartupTicker();
+        startupHandler.removeCallbacksAndMessages(null);
         App.from(this).clearResumedActivity(this);
         if (rootView != null) {
             rootView.removeCallbacks(rebuildRunnable);
@@ -643,6 +758,17 @@ public final class MainActivity extends AppCompatActivity
     // ---------------------------------------------------------------------
 
     private void createWebViewAndEngine() {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            trace = startNewStartupTrace();
+        }
+
+        defineStartupStep(trace, "webview.create",
+                getString(R.string.startup_step_webview_create), false);
+        trace.startStep("webview.create");
+        logStartup("start webview.create");
+        refreshStartupUi();
+
         KeepAliveWebView view = new KeepAliveWebView(this);
         view.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -661,22 +787,87 @@ public final class MainActivity extends AppCompatActivity
         webView = view;
         view.setKeepVisible(true);
         documentStartSupported = true;
+        trace.finishStep("webview.create", StartupTrace.Status.DONE, null);
+        logStartup("done webview.create elapsed="
+                + formatDuration(trace.getElapsedMs("webview.create")));
+        refreshStartupUi();
+
+        defineStartupStep(trace, "scripts.seed",
+                getString(R.string.startup_step_scripts_seed), false);
+        defineStartupStep(trace, "scripts.install",
+                getString(R.string.startup_step_scripts_install), false);
+        trace.startStep("scripts.seed");
+        logStartup("start scripts.seed");
+        refreshStartupUi();
 
         try {
             engine = new UserscriptEngine(getApplicationContext(), view);
+            installPageTraceListener(engine, trace);
+            boolean seededOk = engineHasInstalledScripts(engine);
+            if (seededOk) {
+                int installedCount = countInstalledScripts();
+                trace.finishStep("scripts.seed", StartupTrace.Status.DONE,
+                        getString(R.string.startup_detail_seed_ok, installedCount));
+                logStartup("done scripts.seed elapsed="
+                        + formatDuration(trace.getElapsedMs("scripts.seed"))
+                        + " installed=" + installedCount);
+            } else {
+                String seedError = engineSeedError(engine);
+                if (TextUtils.isEmpty(seedError)) {
+                    seedError = getString(R.string.startup_detail_seed_failed_default);
+                }
+                trace.finishStep("scripts.seed", StartupTrace.Status.FAILED,
+                        truncateDetail(seedError));
+                logStartup("fail scripts.seed elapsed="
+                        + formatDuration(trace.getElapsedMs("scripts.seed"))
+                        + " detail=" + truncateDetail(seedError));
+            }
+            refreshStartupUi();
+
+            trace.startStep("scripts.install");
+            logStartup("start scripts.install");
+            refreshStartupUi();
             // install() must run before the first loadUrl: it registers the
             // @JavascriptInterface bridge and the document-start bootstrap.
             documentStartSupported = engine.install();
+            trace.finishStep("scripts.install", StartupTrace.Status.DONE,
+                    documentStartSupported
+                            ? getString(R.string.startup_detail_install_ok)
+                            : getString(R.string.startup_detail_install_fallback));
+            logStartup("done scripts.install elapsed="
+                    + formatDuration(trace.getElapsedMs("scripts.install"))
+                    + " documentStart=" + documentStartSupported);
+            refreshStartupUi();
         } catch (Throwable t) {
             Log.e(TAG, "UserscriptEngine initialization failed", t);
             documentStartSupported = false;
             if (engine != null) {
+                StartupTrace.Step seedStep = trace.getStep("scripts.seed");
+                if (seedStep != null && !isTerminal(seedStep.status)) {
+                    trace.finishStep("scripts.seed", StartupTrace.Status.FAILED,
+                            truncateDetail(t.getMessage() != null
+                                    ? t.getMessage()
+                                    : getString(R.string.startup_detail_install_failed)));
+                    logStartup("fail scripts.seed elapsed="
+                            + formatDuration(trace.getElapsedMs("scripts.seed")));
+                }
+                finishStartupStep(trace, "scripts.install", StartupTrace.Status.FAILED,
+                        truncateDetail(t.getMessage() != null
+                                ? t.getMessage()
+                                : getString(R.string.startup_detail_install_failed)));
                 try {
                     engine.shutdown();
                 } catch (Throwable ignored) {
                 }
+                engine = null;
+            } else {
+                finishStartupStep(trace, "scripts.seed", StartupTrace.Status.FAILED,
+                        truncateDetail(t.getMessage() != null
+                                ? t.getMessage()
+                                : getString(R.string.startup_detail_install_failed)));
+                skipStartupStep(trace, "scripts.install",
+                        getString(R.string.startup_detail_install_failed));
             }
-            engine = null;
         }
         App.from(this).setEngine(engine);
 
@@ -735,6 +926,10 @@ public final class MainActivity extends AppCompatActivity
         }
         if (oldEngine != null) {
             try {
+                oldEngine.setPageTraceListener(null);
+            } catch (Throwable ignored) {
+            }
+            try {
                 // Clears bridge command state and removes the JS interface from
                 // the old WebView; no static state is shared with the new engine.
                 oldEngine.shutdown();
@@ -785,6 +980,7 @@ public final class MainActivity extends AppCompatActivity
         Log.i(TAG, "Rebuilding WebView and UserscriptEngine");
         dismissScriptDialogQuietly();
         destroyWebViewAndEngine();
+        startNewStartupTrace();
         createWebViewAndEngine();
         rendererLost = false;
         loadGameUrl();
@@ -796,6 +992,7 @@ public final class MainActivity extends AppCompatActivity
         errorTitleView.setText(R.string.renderer_crashed_title);
         errorDetailView.setText(R.string.renderer_crashed_detail);
         errorRetryAction = this::rebuildWebViewAndLoad;
+        onStartupPageFailed(getString(R.string.startup_detail_renderer_crashed));
         setUiMode(UiMode.PAGE_ERROR);
         if (rootView != null) {
             rootView.removeCallbacks(rebuildRunnable);
@@ -812,6 +1009,8 @@ public final class MainActivity extends AppCompatActivity
         if (webView == null) {
             return;
         }
+        preparePageStartupSteps();
+        startPageLoadStep();
         setUiMode(UiMode.PAGE_LOADING);
         webView.loadUrl(GAME_URL);
     }
@@ -829,6 +1028,10 @@ public final class MainActivity extends AppCompatActivity
             rebuildWebViewAndLoad();
             return;
         }
+        // An explicit reload starts a fresh startup trace for this page round.
+        startNewStartupTrace();
+        preparePageStartupSteps();
+        startPageLoadStep();
         setUiMode(UiMode.PAGE_LOADING);
         String current = webView.getUrl();
         if (current == null || current.isEmpty() || current.startsWith("about:")) {
@@ -849,6 +1052,16 @@ public final class MainActivity extends AppCompatActivity
             showBuiltinSeedFailure(getString(R.string.engine_init_failed));
             return;
         }
+        StartupTrace trace = currentStartupTrace();
+        if (trace != null && !trace.isCompleted()) {
+            if (trace.getStep("scripts.seed") == null) {
+                defineStartupStep(trace, "scripts.seed",
+                        getString(R.string.startup_step_scripts_seed), false);
+            }
+            trace.startStep("scripts.seed");
+            logStartup("start scripts.seed (retry)");
+            refreshStartupUi();
+        }
         boolean seeded;
         try {
             seeded = engine.seedBuiltins();
@@ -857,6 +1070,14 @@ public final class MainActivity extends AppCompatActivity
             seeded = false;
         }
         if (seeded && engine.hasInstalledScripts()) {
+            if (trace != null && !trace.isCompleted()) {
+                trace.finishStep("scripts.seed", StartupTrace.Status.DONE,
+                        getString(R.string.startup_detail_seed_ok,
+                                countInstalledScripts()));
+                logStartup("done scripts.seed (retry) elapsed="
+                        + formatDuration(trace.getElapsedMs("scripts.seed")));
+                refreshStartupUi();
+            }
             loadGameUrl();
         } else {
             showBuiltinSeedFailure(engine.getSeedError());
@@ -864,6 +1085,20 @@ public final class MainActivity extends AppCompatActivity
     }
 
     private void showBuiltinSeedFailure(String detail) {
+        StartupTrace trace = startupTrace;
+        if (trace != null && !trace.isCompleted()) {
+            StartupTrace.Step step = trace.getStep("scripts.seed");
+            if (step != null && !isTerminal(step.status)) {
+                String failDetail = truncateDetail(detail);
+                if (failDetail.isEmpty()) {
+                    failDetail = getString(R.string.startup_detail_seed_failed_default);
+                }
+                trace.finishStep("scripts.seed", StartupTrace.Status.FAILED, failDetail);
+                logStartup("fail scripts.seed elapsed="
+                        + formatDuration(trace.getElapsedMs("scripts.seed"))
+                        + " detail=" + failDetail);
+            }
+        }
         setUiMode(UiMode.FIRST_FETCH_FAILED);
         StringBuilder text = new StringBuilder(getString(R.string.first_run_failed_detail));
         if (!TextUtils.isEmpty(detail)) {
@@ -873,6 +1108,7 @@ public final class MainActivity extends AppCompatActivity
             text.append("\n\n").append(getString(R.string.first_run_error_detail, detail));
         }
         loadingDetail.setText(text.toString());
+        refreshStartupUi();
     }
 
     private void enterAnyway() {
@@ -887,7 +1123,8 @@ public final class MainActivity extends AppCompatActivity
         uiMode = mode;
         boolean loadingVisible = mode == UiMode.FIRST_FETCH_LOADING
                 || mode == UiMode.FIRST_FETCH_FAILED
-                || mode == UiMode.PAGE_LOADING;
+                || mode == UiMode.PAGE_LOADING
+                || (mode == UiMode.PAGE_READY && startupPanelHoldActive);
         loadingOverlay.setVisibility(loadingVisible ? View.VISIBLE : View.GONE);
         errorOverlay.setVisibility(mode == UiMode.PAGE_ERROR ? View.VISIBLE : View.GONE);
 
@@ -903,18 +1140,35 @@ public final class MainActivity extends AppCompatActivity
                 loadingText.setText(R.string.first_run_failed_title);
                 loadingDetail.setVisibility(View.VISIBLE);
                 loadingActions.setVisibility(View.VISIBLE);
+                cancelStartupCompletionCallbacks();
+                stopStartupTicker();
+                startupCompletionShown = false;
+                startupPanelHoldActive = false;
                 break;
             case PAGE_LOADING:
                 loadingProgress.setVisibility(View.VISIBLE);
-                loadingText.setText(R.string.page_loading);
+                loadingText.setText(R.string.startup_log_title);
                 loadingDetail.setVisibility(View.GONE);
                 loadingActions.setVisibility(View.GONE);
-                break;
+                startupCompletionShown = false;
+                startupPanelHoldActive = false;
+                startupHandler.removeCallbacks(startupHideRunnable);
+                refreshStartupUi();
+                startStartupTickerIfNeeded();
+                return;
             case PAGE_READY:
+                // The startup log stays visible during the short completion hold
+                // (startupPanelHoldActive); it is dismissed by tap or auto-hide.
+                break;
             case PAGE_ERROR:
             default:
+                cancelStartupCompletionCallbacks();
+                stopStartupTicker();
+                startupCompletionShown = false;
+                startupPanelHoldActive = false;
                 break;
         }
+        refreshStartupUi();
     }
 
     private void showPageError(int titleRes, String detail) {
@@ -925,6 +1179,7 @@ public final class MainActivity extends AppCompatActivity
         errorTitleView.setText(titleRes);
         errorDetailView.setText(detail);
         errorRetryAction = this::reloadAfterError;
+        onStartupPageFailed(detail);
         setUiMode(UiMode.PAGE_ERROR);
     }
 
@@ -934,6 +1189,1040 @@ public final class MainActivity extends AppCompatActivity
         } else {
             reloadGame();
         }
+    }
+
+    // ---------------------------------------------------------------------
+    // Startup trace / log panel (1.2.1)
+    // ---------------------------------------------------------------------
+
+    private void logStartup(String message) {
+        Log.i(TAG, "[startup] " + message);
+    }
+
+    private static String formatDuration(long ms) {
+        if (ms < 0L) {
+            ms = 0L;
+        }
+        if (ms < 1000L) {
+            return ms + " ms";
+        }
+        return String.format(Locale.ROOT, "%.2f s", ms / 1000.0);
+    }
+
+    private static String truncateDetail(String detail) {
+        if (detail == null) {
+            return "";
+        }
+        String text = detail.trim().replace('\n', ' ').replace('\r', ' ');
+        if (text.length() > STARTUP_DETAIL_MAX_LEN) {
+            return text.substring(0, STARTUP_DETAIL_MAX_LEN) + "…";
+        }
+        return text;
+    }
+
+    private static boolean isTerminal(StartupTrace.Status status) {
+        return status == StartupTrace.Status.DONE
+                || status == StartupTrace.Status.FAILED
+                || status == StartupTrace.Status.SKIPPED;
+    }
+
+    private static boolean isTerminal(StartupTrace.Step step) {
+        return step != null && isTerminal(step.status);
+    }
+
+    private StartupTrace currentStartupTrace() {
+        StartupTrace trace = startupTrace;
+        if (trace == null) {
+            App app = App.from(this);
+            trace = app.getStartupTrace();
+            if (trace == null) {
+                trace = app.restartStartupTrace();
+            }
+            if (trace == null) {
+                trace = new StartupTrace();
+            }
+            startupTrace = trace;
+        }
+        return trace;
+    }
+
+    /** Starts a fresh trace (reload / renderer rebuild) and detaches old callbacks. */
+    private StartupTrace startNewStartupTrace() {
+        cancelStartupCompletionCallbacks();
+        stopStartupTicker();
+        startupAwaitingScripts = false;
+        startupCompletionShown = false;
+        startupPanelHoldActive = false;
+        traceScriptStepIds.clear();
+        scriptPrepareAtMs.clear();
+        scriptStartAtMs.clear();
+        scriptCompileMs.clear();
+        startupRowDurationViews.clear();
+        lastStartupListSignature = "";
+        StartupTrace trace = null;
+        try {
+            trace = App.from(this).restartStartupTrace();
+        } catch (Throwable t) {
+            Log.w(TAG, "restartStartupTrace failed", t);
+        }
+        if (trace == null) {
+            trace = new StartupTrace();
+        }
+        startupTrace = trace;
+        // Re-register on the existing engine so page events are tagged with the
+        // new trace; events already queued for an older trace are dropped.
+        installPageTraceListener(engine, trace);
+        logStartup("new trace started");
+        return trace;
+    }
+
+    private void installPageTraceListener(UserscriptEngine target, StartupTrace trace) {
+        if (target == null || trace == null) {
+            return;
+        }
+        try {
+            // Called on WebView's JavaBridge thread: post to the main thread
+            // immediately and only touch UI/trace state there.
+            target.setPageTraceListener((scriptId, event, detail) ->
+                    mainHandler.post(() -> {
+                        if (trace != startupTrace) {
+                            return;
+                        }
+                        if (activityDestroying || isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        handlePageTraceEvent(scriptId, event, detail);
+                    }));
+        } catch (Throwable t) {
+            Log.w(TAG, "setPageTraceListener failed", t);
+        }
+    }
+
+    private void cancelStartupCompletionCallbacks() {
+        startupAwaitingScripts = false;
+        startupHandler.removeCallbacks(startupFallbackRunnable);
+        startupHandler.removeCallbacks(startupHideRunnable);
+    }
+
+    private void startStartupTickerIfNeeded() {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        boolean loadingActive = uiMode == UiMode.PAGE_LOADING
+                || (uiMode == UiMode.PAGE_READY && startupPanelHoldActive);
+        if (!loadingActive) {
+            return;
+        }
+        if (loadingOverlay == null || loadingOverlay.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        if (startupTickerRunning) {
+            return;
+        }
+        startupTickerRunning = true;
+        startupHandler.removeCallbacks(startupTickerRunnable);
+        startupHandler.postDelayed(startupTickerRunnable, STARTUP_TICK_MS);
+    }
+
+    private void stopStartupTicker() {
+        startupTickerRunning = false;
+        startupHandler.removeCallbacks(startupTickerRunnable);
+    }
+
+    private static void defineStartupStep(StartupTrace trace, String id, String label,
+                                          boolean background) {
+        if (trace != null) {
+            trace.defineStep(id, label, background);
+        }
+    }
+
+    private void finishStartupStep(StartupTrace trace, String id, StartupTrace.Status status,
+                                   String detail) {
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        StartupTrace.Step step = trace.getStep(id);
+        if (step == null) {
+            return;
+        }
+        trace.finishStep(id, status, detail);
+        StartupTrace.Step after = trace.getStep(id);
+        logStartup("finish " + id + " status=" + (after == null ? status : after.status)
+                + " elapsed=" + formatDuration(trace.getElapsedMs(id))
+                + (TextUtils.isEmpty(detail) ? "" : " detail=" + detail));
+        refreshStartupUi();
+    }
+
+    private void failStartupStep(StartupTrace trace, String id, String detail) {
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        StartupTrace.Step step = trace.getStep(id);
+        if (step == null || isTerminal(step.status)) {
+            return;
+        }
+        trace.finishStep(id, StartupTrace.Status.FAILED, detail);
+        logStartup("fail " + id + " elapsed=" + formatDuration(trace.getElapsedMs(id))
+                + (TextUtils.isEmpty(detail) ? "" : " detail=" + detail));
+        refreshStartupUi();
+    }
+
+    private void skipStartupStep(StartupTrace trace, String id, String detail) {
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        StartupTrace.Step step = trace.getStep(id);
+        if (step == null || isTerminal(step.status)) {
+            return;
+        }
+        trace.skipStep(id, detail);
+        logStartup("skip " + id + (TextUtils.isEmpty(detail) ? "" : " detail=" + detail));
+        refreshStartupUi();
+    }
+
+    private void preparePageStartupSteps() {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            trace = startNewStartupTrace();
+        }
+        cancelStartupCompletionCallbacks();
+        stopStartupTicker();
+        startupCompletionShown = false;
+        startupPanelHoldActive = false;
+        traceScriptStepIds.clear();
+        scriptPrepareAtMs.clear();
+        scriptStartAtMs.clear();
+        scriptCompileMs.clear();
+
+        defineStartupStep(trace, "page.load",
+                getString(R.string.startup_step_page_load), false);
+        defineStartupStep(trace, "page.inject",
+                getString(R.string.startup_step_page_inject), false);
+        defineScriptSteps(trace);
+        defineStartupStep(trace, "page.domready",
+                getString(R.string.startup_step_domready), false);
+        defineStartupStep(trace, "page.resources",
+                getString(R.string.startup_step_resources), false);
+    }
+
+    private void startPageLoadStep() {
+        StartupTrace trace = currentStartupTrace();
+        if (trace.getStep("page.load") == null) {
+            trace.defineStep("page.load",
+                    getString(R.string.startup_step_page_load), false);
+        }
+        if (trace.isCompleted()) {
+            return;
+        }
+        trace.startStep("page.load");
+        logStartup("start page.load");
+        refreshStartupUi();
+    }
+
+    private List<ScriptRecord> loadScriptRecords() {
+        UserscriptEngine current = engine;
+        if (current == null) {
+            return null;
+        }
+        try {
+            return current.getRecords();
+        } catch (Throwable t) {
+            Log.w(TAG, "getRecords failed for startup trace", t);
+            return null;
+        }
+    }
+
+    private boolean engineHasInstalledScripts(UserscriptEngine target) {
+        if (target == null) {
+            return false;
+        }
+        try {
+            return target.hasInstalledScripts();
+        } catch (Throwable t) {
+            Log.w(TAG, "hasInstalledScripts failed", t);
+            return false;
+        }
+    }
+
+    private String engineSeedError(UserscriptEngine target) {
+        if (target == null) {
+            return null;
+        }
+        try {
+            return target.getSeedError();
+        } catch (Throwable t) {
+            Log.w(TAG, "getSeedError failed", t);
+            return null;
+        }
+    }
+
+    private int countInstalledScripts() {
+        List<ScriptRecord> records = loadScriptRecords();
+        if (records == null) {
+            return 0;
+        }
+        int count = 0;
+        for (ScriptRecord record : records) {
+            if (record != null && record.installed) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private void defineScriptSteps(StartupTrace trace) {
+        if (trace == null) {
+            return;
+        }
+        List<ScriptRecord> records = loadScriptRecords();
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        List<ScriptRecord> ordered = new ArrayList<>();
+        for (ScriptRecord record : records) {
+            if (record != null && record.enabled && record.installed
+                    && !TextUtils.isEmpty(record.id)) {
+                ordered.add(record);
+            }
+        }
+        // Stable sort: runAt groups in execution order (document-start first,
+        // document-idle last), engine.getRecords() catalog order within a group.
+        Collections.sort(ordered, (a, b) ->
+                Integer.compare(runAtPriority(a.runAt), runAtPriority(b.runAt)));
+        for (ScriptRecord record : ordered) {
+            String stepId = "script:" + record.id;
+            if (traceScriptStepIds.contains(stepId)) {
+                continue;
+            }
+            String name = TextUtils.isEmpty(record.name) ? record.id : record.name;
+            String label = TextUtils.isEmpty(record.version)
+                    ? name : getString(R.string.startup_script_label, name, record.version);
+            trace.defineStep(stepId, label, false);
+            traceScriptStepIds.add(stepId);
+        }
+    }
+
+    private static int runAtPriority(String runAt) {
+        String value = runAt == null ? "" : runAt.trim().toLowerCase(Locale.ROOT);
+        switch (value) {
+            case "document-start":
+                return 0;
+            case "document-body":
+                return 1;
+            case "document-end":
+                return 2;
+            case "document-idle":
+            default:
+                return 3;
+        }
+    }
+
+    private void handleStartupPageStarted(String url) {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        // The error layer owns the trace state once a page failure was shown;
+        // a navigation triggered afterwards (e.g. WebView's built-in error page
+        // or a retry) must not revive its failed steps. Retries start a fresh
+        // trace via reloadGame()/rebuildWebViewAndLoad() before loading.
+        if (uiMode == UiMode.PAGE_ERROR || uiMode == UiMode.FIRST_FETCH_FAILED) {
+            return;
+        }
+        if (startupAwaitingScripts) {
+            // A new navigation began before the previous page round completed;
+            // drop the pending completion timeout.
+            startupAwaitingScripts = false;
+            startupHandler.removeCallbacks(startupFallbackRunnable);
+        }
+        StartupTrace.Step loadStep = trace.getStep("page.load");
+        if (loadStep != null && !isTerminal(loadStep.status)) {
+            trace.finishStep("page.load", StartupTrace.Status.DONE, null);
+            logStartup("done page.load elapsed="
+                    + formatDuration(trace.getElapsedMs("page.load")));
+        }
+        if (trace.getStep("page.domready") == null) {
+            trace.defineStep("page.domready",
+                    getString(R.string.startup_step_domready), false);
+        }
+        if (trace.getStep("page.resources") == null) {
+            trace.defineStep("page.resources",
+                    getString(R.string.startup_step_resources), false);
+        }
+        trace.startStep("page.domready");
+        trace.startStep("page.resources");
+        logStartup("start page.domready + page.resources");
+        refreshStartupUi();
+        startStartupTickerIfNeeded();
+    }
+
+    private void handleStartupPageFinished(String url) {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            // Defensive: never leave PAGE_READY pinned to the overlay.
+            startupPanelHoldActive = false;
+            if (uiMode == UiMode.PAGE_READY && loadingOverlay != null) {
+                loadingOverlay.setVisibility(View.GONE);
+            }
+            return;
+        }
+        StartupTrace.Step resources = trace.getStep("page.resources");
+        if (resources != null && !isTerminal(resources.status)) {
+            trace.finishStep("page.resources", StartupTrace.Status.DONE,
+                    getString(R.string.startup_detail_page_loaded));
+            logStartup("done page.resources elapsed="
+                    + formatDuration(trace.getElapsedMs("page.resources")));
+        }
+        startupAwaitingScripts = true;
+        startupHandler.removeCallbacks(startupFallbackRunnable);
+        if (areAllScriptStepsTerminal(trace)) {
+            completeStartupTrace();
+            return;
+        }
+        logStartup("onPageFinished: waiting for script steps (fallback "
+                + STARTUP_SCRIPT_WAIT_FALLBACK_MS + " ms)");
+        startupHandler.postDelayed(startupFallbackRunnable,
+                STARTUP_SCRIPT_WAIT_FALLBACK_MS);
+        refreshStartupUi();
+        startStartupTickerIfNeeded();
+    }
+
+    private boolean areAllScriptStepsTerminal(StartupTrace trace) {
+        for (String id : traceScriptStepIds) {
+            StartupTrace.Step step = trace.getStep(id);
+            if (step != null && !isTerminal(step.status)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void maybeCompleteStartup() {
+        if (!startupAwaitingScripts) {
+            return;
+        }
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        if (areAllScriptStepsTerminal(trace)) {
+            completeStartupTrace();
+        }
+    }
+
+    private void completeStartupTrace() {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        startupAwaitingScripts = false;
+        startupHandler.removeCallbacks(startupFallbackRunnable);
+        finalizeLingeringStartupSteps(trace);
+        trace.complete();
+        stopStartupTicker();
+        startupCompletionShown = true;
+        startupPanelHoldActive = true;
+        logStartup("complete total=" + formatDuration(trace.getTotalMs())
+                + " steps=" + trace.getSteps().size());
+        refreshStartupUi();
+        startupHandler.removeCallbacks(startupHideRunnable);
+        startupHandler.postDelayed(startupHideRunnable, STARTUP_PANEL_HOLD_MS);
+    }
+
+    private void finalizeLingeringStartupSteps(StartupTrace trace) {
+        StartupTrace.Step loadStep = trace.getStep("page.load");
+        if (loadStep != null && !isTerminal(loadStep.status)) {
+            trace.finishStep("page.load", StartupTrace.Status.DONE, null);
+            logStartup("finalize page.load done");
+        }
+        StartupTrace.Step injectStep = trace.getStep("page.inject");
+        if (injectStep != null && !isTerminal(injectStep.status)) {
+            trace.skipStep("page.inject",
+                    getString(R.string.startup_detail_inject_missing));
+            logStartup("skip page.inject (no pageBoot/boot event)");
+        }
+        StartupTrace.Step domStep = trace.getStep("page.domready");
+        if (domStep != null && !isTerminal(domStep.status)) {
+            trace.finishStep("page.domready", StartupTrace.Status.DONE,
+                    getString(R.string.startup_detail_page_loaded));
+            logStartup("finalize page.domready done");
+        }
+        StartupTrace.Step resStep = trace.getStep("page.resources");
+        if (resStep != null && !isTerminal(resStep.status)) {
+            trace.finishStep("page.resources", StartupTrace.Status.DONE,
+                    getString(R.string.startup_detail_page_loaded));
+            logStartup("finalize page.resources done");
+        }
+        for (String id : traceScriptStepIds) {
+            StartupTrace.Step step = trace.getStep(id);
+            if (step != null && !isTerminal(step.status)) {
+                trace.skipStep(id, getString(R.string.startup_detail_script_timeout));
+                logStartup("skip " + id + " (timeout)");
+            }
+        }
+    }
+
+    private void onStartupOverlayClicked() {
+        if (uiMode == UiMode.PAGE_READY && startupPanelHoldActive
+                && startupCompletionShown) {
+            dismissStartupOverlay();
+        }
+    }
+
+    private void dismissStartupOverlay() {
+        startupHandler.removeCallbacks(startupHideRunnable);
+        startupPanelHoldActive = false;
+        startupCompletionShown = false;
+        stopStartupTicker();
+        if (uiMode == UiMode.PAGE_READY && loadingOverlay != null) {
+            loadingOverlay.setVisibility(View.GONE);
+        }
+        logStartup("completion panel dismissed");
+    }
+
+    /** Marks in-flight steps failed when the page error layer takes over. */
+    private void onStartupPageFailed(String detail) {
+        cancelStartupCompletionCallbacks();
+        stopStartupTicker();
+        startupCompletionShown = false;
+        startupPanelHoldActive = false;
+        StartupTrace trace = startupTrace;
+        if (trace != null && !trace.isCompleted()) {
+            String failDetail = truncateDetail(detail);
+            if (failDetail.isEmpty()) {
+                failDetail = getString(R.string.startup_detail_page_failed);
+            }
+            for (StartupTrace.Step step : trace.getSteps()) {
+                if (step.background) {
+                    continue;
+                }
+                if (step.status == StartupTrace.Status.PENDING
+                        || step.status == StartupTrace.Status.RUNNING) {
+                    trace.finishStep(step.id, StartupTrace.Status.FAILED, failDetail);
+                    logStartup("fail " + step.id + " elapsed="
+                            + formatDuration(trace.getElapsedMs(step.id))
+                            + " detail=" + failDetail);
+                }
+            }
+        }
+        refreshStartupUi();
+    }
+
+    private void handlePageTraceEvent(String scriptId, String event, String detail) {
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            // Late events after completion (or after the trace was replaced) are
+            // ignored safely.
+            return;
+        }
+        String ev = event == null ? "" : event;
+        String sid = scriptId == null ? "" : scriptId;
+        String det = truncateDetail(detail);
+        Log.d(TAG, "[startup] event sid=" + sid + " event=" + ev + " detail=" + det);
+
+        if ("pageBoot".equals(ev)) {
+            StartupTrace.Step step = trace.getStep("page.inject");
+            if (step == null) {
+                trace.defineStep("page.inject",
+                        getString(R.string.startup_step_page_inject), false);
+            }
+            trace.startStep("page.inject");
+            logStartup("start page.inject (pageBoot)");
+            refreshStartupUi();
+            return;
+        }
+        if ("boot".equals(ev)) {
+            handlePageBootEvent(trace, det);
+            return;
+        }
+        if ("dom-ready".equals(ev)) {
+            finishStartupStep(trace, "page.domready", StartupTrace.Status.DONE, null);
+            return;
+        }
+        if ("index-empty".equals(ev)) {
+            handleIndexEmptyEvent(trace);
+            return;
+        }
+        if ("index-error".equals(ev) || "pageBoot-error".equals(ev)) {
+            String msg = det.isEmpty()
+                    ? getString(R.string.startup_detail_script_error_default) : det;
+            failStartupStep(trace, "page.inject", msg);
+            return;
+        }
+        if (sid.isEmpty() || "-".equals(sid)) {
+            // Unknown global event: ignore.
+            return;
+        }
+        String stepId = "script:" + sid;
+        if (!traceScriptStepIds.contains(stepId) && trace.getStep(stepId) == null) {
+            // Events from scripts that are not enabled/installed or not part of
+            // this round are ignored.
+            return;
+        }
+        handleScriptTraceEvent(trace, sid, stepId, ev, det);
+    }
+
+    private void handlePageBootEvent(StartupTrace trace, String detail) {
+        if (traceScriptStepIds.isEmpty()) {
+            // Fallback: records were unavailable when the round started.
+            defineScriptSteps(trace);
+        }
+        int count = parseBootScriptCount(detail);
+        if (count < 0) {
+            count = traceScriptStepIds.size();
+        }
+        StartupTrace.Step step = trace.getStep("page.inject");
+        if (step == null) {
+            trace.defineStep("page.inject",
+                    getString(R.string.startup_step_page_inject), false);
+        } else if (isTerminal(step.status)) {
+            // page.inject already reached a terminal state (e.g. index-error /
+            // pageBoot-error marked it FAILED, or a previous document already
+            // finished it): keep that state and do not log a misleading "done".
+            return;
+        }
+        trace.finishStep("page.inject", StartupTrace.Status.DONE,
+                getString(R.string.startup_detail_inject, count));
+        logStartup("done page.inject elapsed="
+                + formatDuration(trace.getElapsedMs("page.inject"))
+                + " scripts=" + count);
+        refreshStartupUi();
+    }
+
+    private static int parseBootScriptCount(String detail) {
+        if (detail == null) {
+            return -1;
+        }
+        int index = detail.indexOf("scripts=");
+        if (index < 0) {
+            return -1;
+        }
+        int start = index + "scripts=".length();
+        int end = start;
+        while (end < detail.length() && Character.isDigit(detail.charAt(end))) {
+            end++;
+        }
+        if (end <= start) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(detail.substring(start, end));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private void handleIndexEmptyEvent(StartupTrace trace) {
+        StartupTrace.Step inject = trace.getStep("page.inject");
+        if (inject == null) {
+            trace.defineStep("page.inject",
+                    getString(R.string.startup_step_page_inject), false);
+        }
+        trace.finishStep("page.inject", StartupTrace.Status.DONE,
+                getString(R.string.startup_detail_index_empty));
+        logStartup("done page.inject (index-empty)");
+        for (String id : traceScriptStepIds) {
+            StartupTrace.Step step = trace.getStep(id);
+            if (step != null && !isTerminal(step.status)) {
+                trace.skipStep(id, getString(R.string.startup_detail_index_empty));
+                logStartup("skip " + id + " (index-empty)");
+            }
+        }
+        refreshStartupUi();
+        maybeCompleteStartup();
+    }
+
+    private void handleScriptTraceEvent(StartupTrace trace, String sid, String stepId,
+                                        String event, String detail) {
+        if (trace.getStep(stepId) == null) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        switch (event) {
+            case "prepare": {
+                trace.startStep(stepId);
+                scriptPrepareAtMs.put(sid, now);
+                scriptStartAtMs.remove(sid);
+                scriptCompileMs.remove(sid);
+                logStartup("prepare " + stepId);
+                refreshStartupUi();
+                break;
+            }
+            case "start": {
+                StartupTrace.Step current = trace.getStep(stepId);
+                if (current == null || isTerminal(current.status)) {
+                    break;
+                }
+                if (current.status == StartupTrace.Status.PENDING) {
+                    // prepare was missed; start now so the row is still tracked.
+                    trace.startStep(stepId);
+                }
+                Long prepareAt = scriptPrepareAtMs.get(sid);
+                long compileMs = prepareAt == null ? 0L : Math.max(0L, now - prepareAt);
+                scriptCompileMs.put(sid, compileMs);
+                scriptStartAtMs.put(sid, now);
+                logStartup("start " + stepId + " compile=" + formatDuration(compileMs));
+                refreshStartupUi();
+                break;
+            }
+            case "ok": {
+                StartupTrace.Step current = trace.getStep(stepId);
+                if (current == null || isTerminal(current.status)) {
+                    break;
+                }
+                if (current.status == StartupTrace.Status.PENDING) {
+                    trace.startStep(stepId);
+                }
+                Long startAt = scriptStartAtMs.get(sid);
+                long execMs = startAt == null ? 0L : Math.max(0L, now - startAt);
+                Long compileStored = scriptCompileMs.get(sid);
+                long compileMs = compileStored == null ? 0L : compileStored;
+                String text = getString(R.string.startup_detail_script_ok,
+                        formatDuration(compileMs), formatDuration(execMs));
+                trace.finishStep(stepId, StartupTrace.Status.DONE, text);
+                logStartup("done " + stepId + " compile=" + formatDuration(compileMs)
+                        + " exec=" + formatDuration(execMs));
+                refreshStartupUi();
+                maybeCompleteStartup();
+                break;
+            }
+            case "error": {
+                StartupTrace.Step current = trace.getStep(stepId);
+                if (current == null || isTerminal(current.status)) {
+                    break;
+                }
+                String msg = detail.isEmpty()
+                        ? getString(R.string.startup_detail_script_error_default) : detail;
+                trace.finishStep(stepId, StartupTrace.Status.FAILED, msg);
+                logStartup("fail " + stepId + " detail=" + msg);
+                refreshStartupUi();
+                maybeCompleteStartup();
+                break;
+            }
+            case "missing-bundle": {
+                StartupTrace.Step current = trace.getStep(stepId);
+                if (current == null || isTerminal(current.status)) {
+                    break;
+                }
+                String msg = detail.isEmpty()
+                        ? getString(R.string.startup_detail_missing_bundle)
+                        : getString(R.string.startup_detail_missing_bundle_with_reason,
+                                detail);
+                trace.finishStep(stepId, StartupTrace.Status.FAILED, msg);
+                logStartup("fail " + stepId + " missing-bundle");
+                refreshStartupUi();
+                maybeCompleteStartup();
+                break;
+            }
+            default:
+                // Unknown page event: ignore.
+                break;
+        }
+    }
+
+    private static String buildStartupSignature(StartupTrace trace) {
+        List<StartupTrace.Step> steps = trace.getSteps();
+        StringBuilder builder = new StringBuilder(steps.size() * 24);
+        for (StartupTrace.Step step : steps) {
+            builder.append(step.id).append(':').append(step.status.ordinal())
+                    .append(':').append(step.background ? '1' : '0').append(';');
+        }
+        return builder.toString();
+    }
+
+    private void refreshStartupUi() {
+        if (loadingOverlay == null) {
+            return;
+        }
+        StartupTrace trace = startupTrace;
+        boolean completed = trace != null && trace.isCompleted();
+        long totalMs = trace == null ? 0L : trace.getTotalMs();
+
+        if (startupTotalView != null) {
+            startupTotalView.setText(getString(R.string.startup_total_format,
+                    formatDuration(totalMs)));
+        }
+        if (uiMode == UiMode.FIRST_FETCH_FAILED) {
+            if (loadingProgress != null) {
+                loadingProgress.setVisibility(View.GONE);
+            }
+            if (loadingText != null) {
+                loadingText.setText(R.string.first_run_failed_title);
+            }
+            if (startupCurrentView != null) {
+                startupCurrentView.setText(R.string.startup_current_failed);
+            }
+        } else if (uiMode == UiMode.FIRST_FETCH_LOADING) {
+            if (loadingProgress != null) {
+                loadingProgress.setVisibility(View.VISIBLE);
+            }
+            if (loadingText != null) {
+                loadingText.setText(R.string.first_run_loading);
+            }
+        } else if (completed) {
+            if (loadingProgress != null) {
+                loadingProgress.setVisibility(View.GONE);
+            }
+            if (loadingText != null) {
+                loadingText.setText(getString(R.string.startup_complete_title,
+                        formatDuration(totalMs)));
+            }
+            if (startupCurrentView != null) {
+                startupCurrentView.setText(getString(R.string.startup_complete_current,
+                        formatDuration(totalMs)));
+            }
+        } else if (trace != null) {
+            if (uiMode == UiMode.PAGE_LOADING || uiMode == UiMode.PAGE_READY) {
+                if (loadingProgress != null) {
+                    loadingProgress.setVisibility(View.VISIBLE);
+                }
+                if (loadingText != null) {
+                    loadingText.setText(R.string.startup_log_title);
+                }
+            }
+            if (startupCurrentView != null) {
+                StartupTrace.Step current = trace.getCurrentStep();
+                if (current != null) {
+                    startupCurrentView.setText(getString(R.string.startup_current_format,
+                            current.label,
+                            formatDuration(trace.getElapsedMs(current.id))));
+                } else {
+                    startupCurrentView.setText(R.string.startup_current_waiting);
+                }
+            }
+        }
+        if (trace != null) {
+            rebuildStartupChecklist(trace, completed);
+        } else if (startupLogList != null) {
+            startupLogList.removeAllViews();
+            startupRowDurationViews.clear();
+            lastStartupListSignature = "";
+        }
+    }
+
+    private void updateStartupLiveTexts(StartupTrace trace) {
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        if (startupTotalView != null) {
+            startupTotalView.setText(getString(R.string.startup_total_format,
+                    formatDuration(trace.getTotalMs())));
+        }
+        if (startupCurrentView != null && uiMode != UiMode.FIRST_FETCH_FAILED) {
+            StartupTrace.Step current = trace.getCurrentStep();
+            if (current != null) {
+                startupCurrentView.setText(getString(R.string.startup_current_format,
+                        current.label,
+                        formatDuration(trace.getElapsedMs(current.id))));
+            } else {
+                startupCurrentView.setText(R.string.startup_current_waiting);
+            }
+        }
+        for (Map.Entry<String, TextView> entry : startupRowDurationViews.entrySet()) {
+            StartupTrace.Step step = trace.getStep(entry.getKey());
+            if (step != null && step.status == StartupTrace.Status.RUNNING) {
+                entry.getValue().setText(formatDuration(trace.getElapsedMs(step.id)));
+            }
+        }
+    }
+
+    private void rebuildStartupChecklist(StartupTrace trace, boolean completed) {
+        if (startupLogList == null) {
+            return;
+        }
+        lastStartupListSignature = buildStartupSignature(trace);
+        List<StartupTrace.Step> allSteps = trace.getSteps();
+        List<StartupTrace.Step> ordered = new ArrayList<>(allSteps.size());
+        for (StartupTrace.Step step : allSteps) {
+            if (!step.background) {
+                ordered.add(step);
+            }
+        }
+        // Background steps are shown last, visually muted and labeled 后台·不阻塞.
+        for (StartupTrace.Step step : allSteps) {
+            if (step.background) {
+                ordered.add(step);
+            }
+        }
+
+        startupLogList.removeAllViews();
+        startupRowDurationViews.clear();
+
+        int colorOnSurface = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnSurface, 0xFFEDEDED);
+        int colorOnSurfaceVariant = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFFBDBDBD);
+        int colorPrimary = resolveThemeColor(
+                com.google.android.material.R.attr.colorPrimary, 0xFFD0BCFF);
+        int colorError = resolveThemeColor(
+                com.google.android.material.R.attr.colorError, 0xFFF2B8B5);
+
+        StartupTrace.Step current = completed ? null : trace.getCurrentStep();
+        View currentRow = null;
+        for (StartupTrace.Step step : ordered) {
+            boolean isCurrent = current != null && current.id.equals(step.id);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            row.setPadding(dp(2), dp(5), dp(2), dp(5));
+            if (step.background) {
+                row.setAlpha(0.62f);
+            }
+
+            int symbolColor;
+            int nameColor;
+            int durationColor;
+            if (step.background) {
+                symbolColor = colorOnSurfaceVariant;
+                nameColor = colorOnSurfaceVariant;
+                durationColor = colorOnSurfaceVariant;
+            } else {
+                switch (step.status) {
+                    case RUNNING:
+                        symbolColor = colorPrimary;
+                        nameColor = colorOnSurface;
+                        durationColor = colorPrimary;
+                        break;
+                    case DONE:
+                        symbolColor = colorPrimary;
+                        nameColor = colorOnSurface;
+                        durationColor = colorOnSurfaceVariant;
+                        break;
+                    case FAILED:
+                        symbolColor = colorError;
+                        nameColor = colorOnSurface;
+                        durationColor = colorError;
+                        break;
+                    case SKIPPED:
+                        symbolColor = colorOnSurfaceVariant;
+                        nameColor = colorOnSurfaceVariant;
+                        durationColor = colorOnSurfaceVariant;
+                        break;
+                    case PENDING:
+                    default:
+                        symbolColor = colorOnSurfaceVariant;
+                        nameColor = colorOnSurfaceVariant;
+                        durationColor = colorOnSurfaceVariant;
+                        break;
+                }
+            }
+
+            TextView symbolView = new TextView(this);
+            symbolView.setText(getStartupSymbol(step.status));
+            symbolView.setTextColor(symbolColor);
+            symbolView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            symbolView.setTypeface(Typeface.DEFAULT_BOLD);
+            symbolView.setGravity(Gravity.CENTER);
+            symbolView.setIncludeFontPadding(false);
+            symbolView.setMinWidth(dp(22));
+            symbolView.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            row.addView(symbolView);
+
+            TextView nameView = new TextView(this);
+            String label = step.background
+                    ? getString(R.string.startup_background_label, step.label)
+                    : step.label;
+            nameView.setText(label);
+            nameView.setTextColor(nameColor);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            nameView.setMaxLines(2);
+            nameView.setEllipsize(TextUtils.TruncateAt.END);
+            nameView.setLineSpacing(0f, 1.05f);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            nameParams.setMarginStart(dp(8));
+            nameView.setLayoutParams(nameParams);
+            if (isCurrent || step.status == StartupTrace.Status.RUNNING) {
+                nameView.setTypeface(Typeface.DEFAULT_BOLD);
+            }
+            row.addView(nameView);
+
+            TextView durationView = new TextView(this);
+            durationView.setText(startupDurationText(trace, step));
+            durationView.setTextColor(durationColor);
+            durationView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            durationView.setGravity(Gravity.END);
+            durationView.setIncludeFontPadding(false);
+            durationView.setSingleLine(true);
+            LinearLayout.LayoutParams durationParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            durationParams.setMarginStart(dp(10));
+            durationView.setLayoutParams(durationParams);
+            row.addView(durationView);
+
+            startupLogList.addView(row);
+            startupRowDurationViews.put(step.id, durationView);
+            if (isCurrent) {
+                currentRow = row;
+            }
+        }
+        if (currentRow != null) {
+            scrollStartupListTo(currentRow);
+        }
+    }
+
+    private String startupDurationText(StartupTrace trace, StartupTrace.Step step) {
+        if (step.status == StartupTrace.Status.PENDING) {
+            return getString(R.string.startup_duration_none);
+        }
+        return formatDuration(trace.getElapsedMs(step.id));
+    }
+
+    private String getStartupSymbol(StartupTrace.Status status) {
+        if (status == null) {
+            return getString(R.string.startup_symbol_pending);
+        }
+        switch (status) {
+            case RUNNING:
+                return getString(R.string.startup_symbol_running);
+            case DONE:
+                return getString(R.string.startup_symbol_done);
+            case FAILED:
+                return getString(R.string.startup_symbol_failed);
+            case SKIPPED:
+                return getString(R.string.startup_symbol_skipped);
+            case PENDING:
+            default:
+                return getString(R.string.startup_symbol_pending);
+        }
+    }
+
+    private int resolveThemeColor(int attrRes, int fallbackColor) {
+        try {
+            TypedValue value = new TypedValue();
+            if (getTheme() != null && getTheme().resolveAttribute(attrRes, value, true)) {
+                if (value.resourceId != 0) {
+                    return ContextCompat.getColor(this, value.resourceId);
+                }
+                return value.data;
+            }
+        } catch (Throwable ignored) {
+        }
+        return fallbackColor;
+    }
+
+    private void scrollStartupListTo(View row) {
+        if (startupLogScroll == null || row == null) {
+            return;
+        }
+        startupLogScroll.post(() -> {
+            if (startupLogScroll == null || row.getParent() == null) {
+                return;
+            }
+            int viewport = startupLogScroll.getHeight();
+            if (viewport <= 0) {
+                return;
+            }
+            int targetY = row.getTop() - Math.max(0, (viewport - row.getHeight()) / 2);
+            startupLogScroll.smoothScrollTo(0, Math.max(0, targetY));
+        });
     }
 
     // ---------------------------------------------------------------------
@@ -975,6 +2264,7 @@ public final class MainActivity extends AppCompatActivity
             if (pulldownContainer != null) {
                 pulldownContainer.setAtTop(false);
             }
+            handleStartupPageStarted(url);
             if (!documentStartSupported && engine != null) {
                 try {
                     // Old Android System WebView: inject on every top-frame start
@@ -993,7 +2283,24 @@ public final class MainActivity extends AppCompatActivity
                 return;
             }
             if (uiMode == UiMode.PAGE_LOADING) {
+                // Keep the startup log panel visible in PAGE_READY until the trace
+                // completes and the short completion hold ends.
+                startupPanelHoldActive = true;
                 setUiMode(UiMode.PAGE_READY);
+                handleStartupPageFinished(url);
+            } else if (uiMode == UiMode.PAGE_READY
+                    && startupPanelHoldActive
+                    && startupTrace != null
+                    && !startupTrace.isCompleted()) {
+                // M1: a top-level navigation (redirect / script navigation) started
+                // while the startup panel was already in PAGE_READY waiting for the
+                // first document's scripts. handleStartupPageStarted restarted
+                // page.domready/page.resources for the new document; finish that
+                // document's round here so the trace can still complete and the
+                // panel auto-dismisses (or becomes tappable to dismiss).
+                // PAGE_ERROR and an already-completed trace are deliberately
+                // excluded so the error layer / 2s completion hold stay intact.
+                handleStartupPageFinished(url);
             }
             // Never hide a PAGE_ERROR overlay here: onReceivedError may be
             // followed by onPageFinished for WebView's built-in error page.

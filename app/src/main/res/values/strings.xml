@@ -187,4 +187,56 @@
     <string name="pulldown_trigger_done">完成</string>
     <string name="pulldown_trigger_slider_desc">下拉触发区高度</string>
     <string name="pulldown_trigger_drag_hint">拖动滑块实时预览</string>
+
+    <!-- 1.2.1 startup log panel -->
+    <string name="startup_log_title">启动日志</string>
+    <string name="startup_total_format">总耗时 %1$s</string>
+    <string name="startup_current_format">当前：%1$s（%2$s）</string>
+    <string name="startup_current_waiting">等待中…</string>
+    <string name="startup_current_failed">启动未完成</string>
+    <string name="startup_complete_title">启动完成 · %1$s</string>
+    <string name="startup_complete_current">启动完成 · 总耗时 %1$s（点击收起）</string>
+    <string name="startup_background_label">%1$s（后台·不阻塞）</string>
+    <string name="startup_symbol_pending">○</string>
+    <string name="startup_symbol_running">▶</string>
+    <string name="startup_symbol_done">✓</string>
+    <string name="startup_symbol_failed">✗</string>
+    <string name="startup_symbol_skipped">–</string>
+    <string name="startup_duration_none">—</string>
+    <string name="startup_script_label">%1$s %2$s</string>
+
+    <string name="startup_step_app_init">应用初始化</string>
+    <string name="startup_step_ui_init">界面初始化</string>
+    <string name="startup_step_webview_create">创建 WebView</string>
+    <string name="startup_step_scripts_seed">准备内置脚本</string>
+    <string name="startup_step_scripts_install">安装脚本注入</string>
+    <string name="startup_step_page_load">发起页面加载</string>
+    <string name="startup_step_page_inject">页面脚本引导</string>
+    <string name="startup_step_domready">页面 DOM 就绪</string>
+    <string name="startup_step_resources">游戏页面加载</string>
+    <string name="startup_step_version_check">后台检查脚本版本</string>
+
+    <string name="startup_detail_app_init">主题 / 配置 / 通知渠道</string>
+    <string name="startup_detail_seed_ok">内置脚本就绪（%1$d 个已安装）</string>
+    <string name="startup_detail_seed_failed_default">内置脚本未安装</string>
+    <string name="startup_detail_install_ok">已注册 document-start 引导</string>
+    <string name="startup_detail_install_fallback">已注册桥接（document-start 不可用，将降级注入）</string>
+    <string name="startup_detail_install_failed">脚本引擎初始化失败</string>
+    <string name="startup_detail_inject">已引导 %1$d 个脚本</string>
+    <string name="startup_detail_index_empty">页面没有可用脚本</string>
+    <string name="startup_detail_script_ok">加载编译 %1$s / 执行 %2$s</string>
+    <string name="startup_detail_script_error_default">脚本执行出错</string>
+    <string name="startup_detail_missing_bundle">缺少脚本包</string>
+    <string name="startup_detail_missing_bundle_with_reason">缺少脚本包：%1$s</string>
+    <string name="startup_detail_page_loaded">页面加载完成</string>
+    <string name="startup_detail_inject_missing">未收到页面引导事件</string>
+    <string name="startup_detail_script_timeout">等待超时，未收到完成事件</string>
+    <string name="startup_detail_page_failed">页面加载失败</string>
+    <string name="startup_detail_renderer_crashed">渲染进程已崩溃</string>
+
+    <string name="startup_version_check_detail_updates">发现 %1$d 个新版本</string>
+    <string name="startup_version_check_detail_up_to_date">全部最新</string>
+    <string name="startup_version_check_detail_errors">%1$d 个失败</string>
+    <string name="startup_version_check_detail_mixed">发现 %1$d 个新版本，%2$d 个失败</string>
+    <string name="startup_version_check_detail_failed">检查失败</string>
 </resources>

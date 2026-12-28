@@ -1076,6 +1076,7 @@
 
   function runScript(info) {
     var sid = String(info.id);
+    logEvent(sid, 'prepare', 'runAt=' + (info.runAt || ''));
     var bundle;
     try {
       bundle = JSON.parse(host.getScriptBundle(sid) || '{}');
@@ -1235,6 +1236,33 @@
   } catch (e) {
     logEvent('-', 'pageBoot-error', e && e.message);
   }
+
+  // One-shot page marker for DOMContentLoaded, independent of run-at scheduling.
+  (function () {
+    var logged = false;
+    function emit() {
+      if (logged) {
+        return;
+      }
+      logged = true;
+      logEvent('-', 'dom-ready', '');
+    }
+    try {
+      if (document.readyState !== 'loading') {
+        emit();
+        return;
+      }
+      var onReady = function () {
+        try {
+          document.removeEventListener('DOMContentLoaded', onReady);
+        } catch (e) {
+        }
+        emit();
+      };
+      document.addEventListener('DOMContentLoaded', onReady);
+    } catch (e) {
+    }
+  })();
 
   // Host-side hook used by evaluateJavascript (menu invocation / http response).
   var shellApi = {

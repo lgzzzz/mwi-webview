@@ -38,8 +38,8 @@ source tools/android-env.sh
 本地产物，克隆仓库后不存在，APK 需用下面的命令重新构建。
 
 ```bash
-tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.2.1.apk（已签名 + apksigner verify + sha256）
-tools/build.sh debug     # -> dist/mwi-shell-1.2.1-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
+tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.3.0.apk（已签名 + apksigner verify + sha256）
+tools/build.sh debug     # -> dist/mwi-shell-1.3.0-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
 tools/build.sh test      # testDebugUnitTest（JUnit4）+ node --test app/src/test/js/*.test.mjs
 tools/build.sh clean
 tools/verify.sh          # 校验 dist 中各 APK 的签名、zipalign、包信息，并打印 sha256（证书按 release 指纹比对）
@@ -88,7 +88,7 @@ source tools/android-env.sh
 source tools/android-env.sh
 tools/emulator.sh start    # headless 启动 mwi_api35（已处理 HOME/TMPDIR）
 tools/emulator.sh boot     # 等 sys.boot_completed=1
-adb -s emulator-5554 install -r dist/mwi-shell-1.2.1-debug.apk
+adb -s emulator-5554 install -r dist/mwi-shell-1.3.0-debug.apk
 adb -s emulator-5554 shell am start -n com.lgz.mwishell/.MainActivity
 tools/emulator.sh stop
 ```
@@ -96,8 +96,8 @@ tools/emulator.sh stop
 ## 产物校验
 
 - `dist/mwi-shell-<versionName>.apk` / `dist/mwi-shell-<versionName>-debug.apk`
-  （当前 1.2.1；`tools/build.sh` 从 `app/build.gradle.kts` 的 `versionName` 自动取名）。
-- 当前 1.2.1：package `com.lgz.mwishell`，versionCode 13 / versionName 1.2.1，
+  （当前 1.3.0；`tools/build.sh` 从 `app/build.gradle.kts` 的 `versionName` 自动取名）。
+- 当前 1.3.0：package `com.lgz.mwishell`，versionCode 14 / versionName 1.3.0，
   minSdk 26 / targetSdk 35 / compileSdk 35，application-label `银河奶牛放置`。
 - 每次 `tools/build.sh release|debug` 打印实际文件与 sha256；`tools/verify.sh`
   默认校验 `dist/` 下全部 APK（当前版本排前）。

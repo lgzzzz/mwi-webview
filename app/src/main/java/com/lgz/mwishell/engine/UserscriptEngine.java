@@ -323,6 +323,14 @@ public final class UserscriptEngine {
         return bridge.getMenuCommands();
     }
 
+    /**
+     * Observes page lifecycle and per-script trace events (called on WebView's JavaBridge
+     * thread). May be set at any time after construction; {@code null} clears it.
+     */
+    public void setPageTraceListener(PageTraceListener listener) {
+        bridge.setPageTraceListener(closed ? null : listener);
+    }
+
     public void invokeMenuCommand(String commandId) {
         if (commandId == null || closed) {
             return;

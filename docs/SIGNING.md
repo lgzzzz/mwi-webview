@@ -52,8 +52,8 @@ chmod 600 keystore/mwi-shell-release.jks keystore.properties
 
 ```bash
 source tools/android-env.sh
-$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.2.1.apk
-$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.2.1.apk | head -3
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.3.0.apk
+$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.3.0.apk | head -3
 ```
 
 ## 重新生成（仅当确定要换签名）
