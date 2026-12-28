@@ -10,6 +10,8 @@
 - 6 个油猴脚本正文和 `@require` 依赖内置在 APK 的 `assets/scripts/` 中，首次启动离线写入
   SQLite；版本检查只比较远端 metadata 并提醒，不下载正文、不写脚本、不自动升级。
 - 提供开启/停用脚本、检查脚本版本、重新加载、脚本菜单、保活状态、顶部/底部安全区、下拉触发区等入口。
+- 应用自身更新：**更多 → 检查应用更新** 手动检查远端清单，用户确认后下载并校验 APK，再交给
+  系统安装器安装；不自动检查、不自动安装。
 
 ## 固定参数
 
@@ -18,16 +20,19 @@
 - applicationId / namespace：`com.lgz.mwishell`
 - 应用名：`银河奶牛放置`
 - minSdk 26，compileSdk 35，targetSdk 35
-- versionCode 14，versionName `1.3.0`
+- versionCode 16，versionName `1.4.1`（1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力）
 - Java 17 源码级别；Java/Kotlin 均可但请保持 Java 为主，避免额外插件。
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
-- 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`
+- 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`；应用更新放 `com.lgz.mwishell.update`
 - 当前最终 APK（本地构建产物，`dist/` 已 gitignore、不入库，克隆后需按 README「验证与开发」构建）：
-  `dist/mwi-shell-1.3.0.apk`（7,382,154 B；SHA-256
-  `19ef8f492c1ee6c84224ef935442e7307a766b604b6c42552953a585789ec523`）
-- 调试包（同样是本地产物，不入库）：`dist/mwi-shell-1.3.0-debug.apk`（8,878,470 B；SHA-256
-  `b1e558facbdda49ef3330143003c13d2f149e5987c37dbbaa3121a816b93058f`）
+  `dist/mwi-shell-1.4.1.apk`（7,419,622 B；SHA-256
+  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）
+- 调试包（同样是本地产物，不入库）：`dist/mwi-shell-1.4.1-debug.apk`（8,929,327 B；SHA-256
+  `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`）
+- 上一版 1.4.0（versionCode 15，首个包含应用自更新能力的版本）的本机产物保留为
+  `dist/mwi-shell-1.4.0.apk`（7,419,618 B；SHA-256
+  `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`），未改动。
 
 ## 工作分工与写作用域
 
@@ -219,7 +224,9 @@ public final class UserscriptEngine {
 - WebChromeClient 要处理 JS alert/confirm/prompt（脚本会调用 confirm/alert）。
 - 外部链接：milkywayidle.com / milkywayidlecn.com 在 WebView 内，其他 http(s) 交系统浏览器。
 - 安全：Manifest 不导出除 launcher Activity 之外的组件；WebView 禁止 file access；
-  JS bridge 只暴露所需方法；不用 cleartext。
+  JS bridge 只暴露所需方法；除应用更新主机 `101.133.156.172` 外不使用明文（见「应用自更新」）；
+  FileProvider `com.lgz.mwishell.fileprovider` 不导出，仅通过临时 URI 授权把 `cacheDir/updates/`
+  下的安装包交给系统安装器。
 - `WebView.setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)`（API 26+）。
 - Renderer 崩溃：`onRenderProcessGone` 返回 true 并重建/重载，显示错误层与重试。
 - 顶部安全区（`TopSafeAreaSettings`，prefs `mwi_top_safe_area`）：`auto` 默认 true，`manual_dp`
@@ -237,9 +244,9 @@ public final class UserscriptEngine {
   重建 Activity；示例：手势 24dp / 三键 48dp / 手动 80dp。
 - 下拉操作区（`PulldownContainer`）：页面到顶且手势起点在顶部触发区内才可开始下拉；72dp 阈值、
   阻尼 0.8、松手吸附/回弹；展开总空隙 `max(164dp, S_top + 116dp)`（底部安全区不参与）；3 个 56dp
-  圆钮（重新载入 / 脚本管理 / 更多）；更多菜单 8 项按序为 检查脚本更新 / 脚本菜单 /
-  保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 / 退出游戏 / 关于；返回优先收起。
-  底部常驻工具栏已移除。
+  圆钮（重新载入 / 脚本管理 / 更多）；更多菜单 9 项按序为 检查脚本更新 / 检查应用更新 /
+  脚本菜单 / 保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 / 退出游戏 / 关于；
+  返回优先收起。底部常驻工具栏已移除。
 - 下拉触发区（`PulldownTriggerSettings`，prefs `mwi_pulldown_trigger` / `height_dp`：默认 96、范围
   24–240）：`PulldownContainer.triggerZoneHeightPx` 从容器 y=0 即游戏页面顶部（顶部安全区下方）
   起算、全宽；仅 state CLOSED + atTop + ACTION_DOWN 的 y ≤ triggerZoneHeightPx 才可开始 PULLING，
@@ -264,6 +271,76 @@ public final class UserscriptEngine {
 - 设计依据：`docs/designs/README.md`（下拉操作区）、`docs/designs/TOP-SAFE-AREA.md`（顶部安全区）；设计图
   为 v1；1.1.4 增加底部安全区与下拉触发区，1.1.5 固定暗色主题，1.1.6 长按 guard，1.2.x 内置脚本、
   版本只提醒、MWITools DPS 便签卡与归因；以本文件与 README 为准。
+
+## 应用自更新（1.4.0）
+
+手动检查、用户确认后下载、强校验后交给系统安装器；脚本更新（仅提醒）逻辑不变。实现位于
+`app/src/main/java/com/lgz/mwishell/update/`，UI 接入在 `MainActivity`（菜单 id
+`action_check_app_update`，对话框由 `AppUpdateController.Phase` 驱动）。1.4.1（versionCode 16）
+仅提升应用版本号，作为远程 `update.json` 的更新目标以验证应用内自更新，不改变本节的约定。
+
+- 入口与清单地址：**更多 → 检查应用更新**；清单 URL 固定为
+  `http://101.133.156.172:18080/mwi/update.json`（`AppUpdateController.MANIFEST_URL`）。
+  每次点击重新请求清单；不后台自动检查。
+- 清单 schema（`UpdateManifest` + `StrictJson`）：JSON 对象，字段必须恰好是
+  `versionCode`（JSON 整数，1..2147483647）、`versionName`（1–40 字符，无首尾空白与控制字符）、
+  `apkUrl`（http/https 绝对 URL，≤2048 字符，无 userinfo / 空白 / `#` 片段）、`sha256`
+  （64 位十六进制，接受大小写并规范为小写）、`sizeBytes`（整数，1..157,286,400，即 150 MiB）、
+  `changelog`（字符串或 `null`，≤4000 字符，允许 `\n \r \t`）。缺失、未知、重复字段，小数 /
+  指数，非对象根，超出 64 KiB 的响应与无效 UTF-8 均拒绝。
+- 同源（`UpdateUrls`）：`apkUrl` 必须与清单 URL 的 scheme / host / 有效端口相同（默认端口
+  80/443 参与归一，host / scheme 不区分大小写，带 userinfo 的 URL 无效）。清单与 APK 的重定向
+  均手动处理（OkHttp `followRedirects(false)`），最多 3 次，目标必须是同源 http(s) URL；
+  非 200、空响应、超时与 IO 错误均转为中文失败原因。
+- 版本判定（`UpdatePolicy`）：仅当清单 `versionCode > BuildConfig.VERSION_CODE` 进入
+  `UPDATE_AVAILABLE`（弹窗显示当前版本、新版本名称与 `versionCode`、安装包大小、更新说明；
+  按钮“立即更新 / 稍后”）。等于或更低都显示“已是最新版本”，不提供降级。
+- 下载（`UpdateDownloader` + `UpdateApkStore`）：OkHttp 连接 15 秒 / 读取 30 秒 / 写入 30 秒，
+  清单调用总时长 30 秒；请求带 `Accept-Encoding: identity`。流式写入
+  `cacheDir/updates/mwi-shell-<versionCode>.apk.part`，按已下载字节上报进度（约 100ms 节流）；
+  超过 `sizeBytes` 立即中止；结束后校验字节数与 SHA-256 均一致，再改名为同名 `.apk`。失败或
+  取消删除 `.part` 与该版本 `.apk`；开始下载时清理其他 `mwi-shell-*` 版本的 `.apk` / `.apk.part`，
+  不触碰 `updates/` 下其他文件。
+- 安装前校验（`ApkInstallVerifier` + 纯 JVM `ApkVerification`）：下载完成后以及每次安装前都在
+  IO 线程重新核对文件存在、大小与 SHA-256，并用 PackageManager 读取下载的 APK 与已安装应用：
+  - 包名必须为 `com.lgz.mwishell`；
+  - APK 的 `versionCode` 必须等于清单且严格大于当前 `BuildConfig.VERSION_CODE`；
+  - 签名证书 SHA-256 集合必须一致：API 28+ 用 `PackageInfo.signingInfo.getApkContentsSigners()`
+    （为空时回退单签名证书历史），API 26/27 用 `signatures`；
+  - 任一失败：删除待安装包、清 pending、进入 `INSTALL_FAILED`（可重试重新下载）。
+- 系统安装（`MainActivity`）：Manifest 增加 `REQUEST_INSTALL_PACKAGES`；
+  `androidx.core.content.FileProvider` 的 authority 为 `${applicationId}.fileprovider`
+  = `com.lgz.mwishell.fileprovider`，`exported=false`、`grantUriPermissions=true`；
+  `res/xml/file_paths.xml` 仅暴露 `<cache-path name="updates" path="updates/" />`。以
+  `Intent.ACTION_VIEW` + `content://` URI + `FLAG_GRANT_READ_URI_PERMISSION` + ClipData +
+  MIME `application/vnd.android.package-archive` 调起系统安装器。
+- 状态机（`AppUpdateController`，进程级单例）：状态只在主线程读写；网络 / 文件 IO 在单线程
+  `mwi-app-update` executor，结果经主线程 Handler 回传；监听器为弱引用，Activity `onDestroy`
+  解除监听并关闭对话框。流转：`IDLE → CHECKING → UPDATE_AVAILABLE | UP_TO_DATE | CHECK_FAILED`；
+  `UPDATE_AVAILABLE → DOWNLOADING → READY_TO_INSTALL | DOWNLOAD_FAILED | INSTALL_FAILED`；
+  `CHECK_FAILED / DOWNLOAD_FAILED / INSTALL_FAILED` 可重试，终态经“稍后 / 知道了 / 关闭”回
+  `IDLE`。`READY_TO_INSTALL` 时点“稍后”只关闭对话框，保留待安装包；再次点击菜单会重新显示
+  “更新已下载”。
+- 未知来源与持久化（SharedPreferences `mwi_app_update`，键 `pending_manifest_json`、
+  `pending_awaiting_permission`、`pending_installer_launched`）：`READY_TO_INSTALL` 时保存已校验
+  清单与两个标记。点击“立即安装”后：
+  - `PackageManager.canRequestPackageInstalls()` 为 true：重新校验通过后直接调起系统安装器，并记
+    `pending_installer_launched=true`；从安装器返回（包括取消安装）不再自动调起。
+  - 为 false：先记 `pending_awaiting_permission=true`，再启动
+    `Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES`（`package:<applicationId>`）。`onResume` 若仍为
+    `READY_TO_INSTALL` 且等待授权标记为 true：已授权 → 清标记并自动重新校验、调起安装器；未授权
+    → 清标记并用 Snackbar 提示，不自动重开设置。
+  - Activity / 进程重建：`restorePendingIfNeeded()` 读取清单与标记；APK 仍存在且大小匹配则恢复
+    `READY_TO_INSTALL`（等待授权或已调起安装器时不自动弹“更新已下载”对话框，否则显示一次）。
+    待安装 `versionCode ≤ BuildConfig.VERSION_CODE` 或缓存丢失时清理旧状态与缓存。
+- 网络安全：`res/xml/network_security_config.xml` 保持
+  `<base-config cleartextTrafficPermitted="false">`，只增加 `<domain-config
+  cleartextTrafficPermitted="true"><domain includeSubdomains="false">101.133.156.172</domain>
+  </domain-config>`；Manifest 保持 `usesCleartextTraffic="false"`。
+- 测试：`app/src/test/java/com/lgz/mwishell/update/`（纯 JVM，不依赖设备或外部网络）覆盖清单
+  解析与校验、同源 URL、版本判定、SHA-256、缓存文件、APK 校验规则，并以回环 `ServerSocket`
+  驱动的本地 HTTP 服务器验证清单拉取 / 下载的重定向、超限、截断、哈希与清理；见
+  [TESTING.md](TESTING.md)。
 
 ## 注入与 GM 兼容关键点
 
@@ -320,13 +397,21 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
 ## 构建与验证
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
-- QA 的验收报告在 `docs/qa/REPORT.md`。1.3.0 验收 **PASS** 见 `docs/qa/ADDENDUM-1.3.0.md`（启动日志）；
+- QA 的验收报告在 `docs/qa/REPORT.md`。1.4.1 验收 **PASS**（应用内自更新端到端，Android 15 /
+  API 35 模拟器，2026-12-28）见 `docs/qa/ADDENDUM-1.4.1.md`；1.4.0 基线验收 **PASS** 见
+  `docs/qa/ADDENDUM-1.4.0.md`；1.3.0 验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.3.0.md`（启动日志）；
   1.2.1 最终验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.2.1.md`；1.2.0 为
   **FAIL** 历史（`docs/qa/ADDENDUM-1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
   各自 `docs/qa/ADDENDUM-*.md`。报告必须包含实测证据和残余风险。
-- 自动测试：JUnit 64 项（含 `StartupTraceTest` 19 项、`CursorWindowChunkingGuardTest` 4 项）+
-  Node bootstrap 19 项（`tools/build.sh test`）。1.3.0 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
+- 自动测试：JUnit 119 项（原 64 项 + 应用更新 55 项；`tools/build.sh test`）+ Node bootstrap 19 项
+  （17 项通过，2 项可选跳过）。1.4.1 已通过 `tools/build.sh release` 产出并签名
+  `dist/mwi-shell-1.4.1.apk`（versionCode 16，7,419,622 B，SHA-256
+  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`），1.4.0 产物保留未改动。
+  1.4.0 / 1.4.1 已在 Android 15 / API 35 模拟器完成基线与应用内自更新端到端验收（见上）；未在
+  真机、API 26–28 真机或其它 ROM 验证，取消下载 / 断网 / 校验失败 / 拒绝授权 / 进程回收等异常
+  分支未端到端实测。独立审查（task-7）无阻断 / 高 / 中问题，低优先级后续项见 ADDENDUM-1.4.1。
+  1.3.0 历史 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
   `#mwitools-procurement-host` 不挂载（character-scope），真实游戏 DOM / 真实战斗消息下的
   归因与 DPS 汇总未验证（harness 是 jsdom + 合成向量）；30 分钟后台检查、seed 失败路径等
   残余风险见报告。

@@ -22,6 +22,8 @@
 - 证书指纹 SHA-256：
   `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`
   （CN=MWI Shell, O=lgz, C=CN）。
+- 1.4.0 的应用内更新（更多 → 检查应用更新）在安装前用 `ApkInstallVerifier` 比较下载 APK 与
+  已安装应用的签名证书 SHA-256；不是同一把 release 证书签名的 APK 会被拒绝安装。
 - 未启用 minify（`minifyEnabled false`、`shrinkResources false`）；`proguard-rules.pro` 里仍保留
   `@JavascriptInterface` 与 engine 类的 keep 规则，供以后开启 R8 时使用。
 
@@ -52,9 +54,15 @@ chmod 600 keystore/mwi-shell-release.jks keystore.properties
 
 ```bash
 source tools/android-env.sh
-$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.3.0.apk
-$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.3.0.apk | head -3
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.4.1.apk
+$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.4.1.apk | head -3
 ```
+
+当前 release `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
+`b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）经 `apksigner verify`
+为 v2 签名，证书 SHA-256 与上面的指纹一致。上一版 `dist/mwi-shell-1.4.0.apk` 保留未改动。
+1.4.0 → 1.4.1 的应用内覆盖升级已由 Android 15 / API 35 模拟器端到端验收验证保持同一证书
+（[qa/ADDENDUM-1.4.1.md](qa/ADDENDUM-1.4.1.md)）。
 
 ## 重新生成（仅当确定要换签名）
 

@@ -1,7 +1,7 @@
-# Engine tests
+# Tests
 
-Two independent suites cover the userscript engine. No device, game account or network is
-required for the default runs.
+The default test runs cover the userscript engine, the startup trace and the app updater.
+No device, game account or external network is required.
 
 ## 1. Node: bootstrap / GM shim semantics
 
@@ -59,7 +59,50 @@ source tools/android-env.sh
   `/private/tmp/mwi-source` (override with `-Dmwi.source.dir=...`) when present; skipped
   otherwise.
 
+`app/src/test/java/com/lgz/mwishell/update/` (added in 1.4.0, pure JVM):
+
+- `UpdateManifestTest` – valid manifest parsing, UTF-8 byte input, `null` changelog, boundary
+  values, and rejection of missing / unknown / duplicate fields, wrong types, floats,
+  invalid versionCode / versionName / apkUrl / sha256 / sizeBytes / changelog, non-object
+  roots, trailing content, oversized bodies and invalid UTF-8; `toJson()` round trip.
+- `UpdateUrlsTest` – same-origin scheme / host / port rules, case folding, default ports,
+  userinfo and non-http rejection, relative / absolute redirect resolution and redirect
+  status codes.
+- `UpdatePolicyTest` – only a strictly higher remote versionCode is an update; equal and
+  lower versions are never offered (no downgrade).
+- `UpdateDigestTest` – known SHA-256 vectors, chunked streaming, hex validation /
+  normalization and case-insensitive constant-time comparison.
+- `UpdateApkStoreTest` – `.apk` / `.apk.part` names under `updates/`, directory creation,
+  version-scoped cleanup and preservation of foreign files.
+- `ApkVerificationTest` – package name, versionCode equal to manifest and greater than the
+  installed app, downgrade rejection and signer-set equality rules.
+- `UpdateManifestClientTest` – loopback HTTP: valid fetch, same-origin redirect, cross-origin
+  redirect rejection, redirect limit, HTTP errors, oversized body, schema rejection,
+  cancellation, timeout and connection-refused messages.
+- `UpdateDownloaderTest` – loopback HTTP: `.part` → verified `.apk` promotion, same-origin
+  redirect, cross-origin redirect rejection, redirect limit, Content-Length mismatch,
+  chunked stream overrun, SHA-256 mismatch, HTTP error, cancellation and cleanup of stale
+  `.part` / `.apk` files.
+
+`TestHttpServer` is a small `java.net.ServerSocket` HTTP/1.1 server used only by the last two
+suites (the Android unit-test classpath has no `com.sun.net.httpserver`). It listens on
+`127.0.0.1:0`, so no external network is touched.
+
+The JVM tests do **not** exercise `MainActivity` dialogs, `PackageManager` reads of a real
+APK, `FileProvider`, the unknown-sources settings intent or the system installer. Those
+paths were covered by Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
+([ADDENDUM-1.4.0](qa/ADDENDUM-1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
+([ADDENDUM-1.4.1](qa/ADDENDUM-1.4.1.md)). QA exercised the success path (remote manifest,
+download with SHA-256 / size verification, unknown-sources settings round trip, system
+installer and in-place upgrade), the check-timeout failure / retry / close path and the
+“already up to date” check. It did **not** exercise cancel-download, offline mid-download,
+hash / signature verification failure, denied install permission, re-download retry or
+process-reclamation recovery end-to-end, and did not test real devices, API 26–28 devices
+or other vendor ROMs.
+
 Gradle writes XML results under `app/build/test-results/testDebugUnitTest/`.
+The current totals are JUnit 119 tests (1 optional online-source test skipped) and Node
+19 tests (2 optional skipped).
 
 ### 1.2.0: bundled scripts + notify-only version check
 

@@ -4,6 +4,140 @@
 
 版本标题中的日期取自对应的 QA 验收记录；QA 记录未给出日期的中间版本只写版本号。QA 结论为 FAIL 的中间版本已被后续版本取代，不应安装。
 
+## [1.4.1] - 2026-12-28
+
+QA 验收：[ADDENDUM-1.4.1](docs/qa/ADDENDUM-1.4.1.md)（**PASS**，应用内自更新端到端，Android 15 / API 35 模拟器）
+
+### 变更
+
+- 版本升至 1.4.1（versionCode 16）。1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 的全部能力：
+  手动检查 `http://101.133.156.172:18080/mwi/update.json`、清单严格校验与同源限制、下载进度与取消、
+  `sizeBytes` / SHA-256 校验、APK 包名 / `versionCode` / 签名证书校验、FileProvider + 系统安装器、
+  安装未知应用设置引导、取消安装后不重复弹出与 pending 状态恢复。相对 1.4.0 仅提升应用版本号，
+  不改动更新逻辑、WebView、内置脚本、启动日志、安全区、下拉操作区与保活行为。
+- 作为远程 `update.json` 的目标版本（versionCode 16），用于在已安装 1.4.0 的设备上端到端验证
+  “检查应用更新 → 立即更新 → 下载并校验 → 允许安装未知应用 → 系统安装器 → 覆盖升级”。
+
+### 验证
+
+- `tools/build.sh test`：JUnit 119 项（原有 64 项 + 应用更新 55 项；1 项可选在线源检查跳过）通过；
+  Node bootstrap 19 项（17 项通过，2 项可选跳过）通过。
+- `tools/build.sh release`：生成并签名 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
+  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）；`tools/verify.sh`
+  校验通过（v2 签名，证书 SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`、
+  zipalign 通过；包信息 `com.lgz.mwishell`、versionCode 16 / versionName 1.4.1、minSdk 26 /
+  targetSdk 35、非 debuggable）。1.4.0 产物 `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
+  `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）保留未改动。
+- 调试包 `dist/mwi-shell-1.4.1-debug.apk`（8,929,327 字节，SHA-256
+  `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`）同为本地构建产物。
+
+### 验收
+
+- 2026-12-28 在 `emulator-5554`（Android 15 / API 35，WebView 124.0.6367.219）完成 1.4.0 → 1.4.1
+  应用内更新端到端验收（**PASS**）：1.4.0 经 **更多 → 检查应用更新** 发现 1.4.1，确认后从
+  `http://101.133.156.172:18080/mwi/mwi-shell-1.4.1.apk` 下载 7,419,622 字节 APK 并校验通过；
+  跳转系统“安装未知应用”设置页开启并返回后自动继续调起系统安装器，用户确认 Update 后覆盖安装
+  成功。远程访问日志对应 `GET /mwi/update.json 200 561`（17:35:25）、
+  `GET /mwi/mwi-shell-1.4.1.apk 200 7419622`（17:36:18）与再次检查
+  `GET /mwi/update.json 200 561`（17:39:44）。
+- 更新后 `versionCode=16` / `versionName=1.4.1`，已安装 APK 7,419,622 字节、SHA-256 与清单一致；
+  v2 证书 SHA-256 与 1.4.0 相同；`firstInstallTime` 保留，旧进程退出原因 `PACKAGE UPDATED`；
+  `logcat` 无崩溃 / ANR。安装后启动、显式冷启动、再次检查“已是最新版本：1.4.1（versionCode 16）”、
+  “关于”显示版本 1.4.1 均正常。
+- 独立审查（task-7）：无阻断 / 高 / 中问题；低优先级改进未纳入本版本。证据：
+  `docs/qa/evidence/app-update/50-e2e-update-report.md`（本机，gitignored）。
+
+### 已知限制
+
+- 端到端验收仅覆盖 Android 15 / API 35 模拟器（`mwi_api35`）的主成功路径；未在真机、API 26–28
+  真机或其它厂商 ROM 验证，未端到端验证取消下载、断网、大小 / SHA-256 / 包 / 签名校验失败、拒绝
+  授权、取消系统安装器、设置 / 安装期间进程被回收等异常分支（检查超时失败 / 重试 / 关闭由 1.4.0
+  基线覆盖）。
+- 独立审查提出的低优先级改进留待后续迭代：下载整体 / 停滞时长上限；进程重建恢复待安装状态前预哈希
+  （当前在点击安装前强制重新完整校验）；关键 pending 标记由 `apply()` 改为 `commit()`；把少量主线程
+  SharedPreferences / 清理 IO 移到工作线程；补少量边界单测；文档措辞（`READY_TO_INSTALL` 时点击
+  菜单只重显待安装弹窗）与注释。另 QA 观察到检查失败文案重复（原因已含“请检查网络后重试”，外层
+  又追加一次），非阻塞，未在本版本修改。
+- 应用更新仍为手动触发、固定 HTTP 更新源与严格清单校验；系统清理 `cacheDir` 会丢失待安装包；
+  成功路径无应用侧 `MwiUpdate` 成功日志（仅 `Log.w`），验收依靠 UI、系统日志与远程访问日志交叉证明。
+
+## [1.4.0] - 2026-12-28
+
+QA 验收：[ADDENDUM-1.4.0](docs/qa/ADDENDUM-1.4.0.md)（**PASS**，应用自更新基线，Android 15 / API 35 模拟器）
+
+### 新增
+
+- 应用自身更新：**更多**菜单新增“检查应用更新”（菜单共 9 项），手动请求固定清单
+  `http://101.133.156.172:18080/mwi/update.json`。中文状态覆盖检查中、已是最新、发现新版本、
+  检查失败（可重试）、下载进度、下载完成待安装、下载失败（可重试）与安装失败（可重试）。
+- 清单严格校验：固定字段 `versionCode`、`versionName`、`apkUrl`、`sha256`、`sizeBytes`、
+  `changelog`（字符串或 `null`）；拒绝缺失 / 未知 / 重复字段、错误类型、小数、越界数值、
+  非法 URL、非同源 `apkUrl` 与超过 64 KiB 的响应。仅远端 `versionCode` 严格大于当前版本
+  （`BuildConfig.VERSION_CODE`）时提示更新，禁止降级；确认弹窗显示当前版本、新版本名称与
+  `versionCode`、安装包大小和更新说明，按钮“立即更新 / 稍后”。
+- 下载与完整性：OkHttp 下载到 `cacheDir/updates/mwi-shell-<versionCode>.apk.part`，显示进度并
+  支持取消；只允许同源重定向（最多 3 次），处理非 200、超时（连接 15 秒 / 读取 30 秒 / 清单
+  总时长 30 秒）与 IO 错误；APK 上限 150 MiB。只有实际字节数等于 `sizeBytes` 且 SHA-256 与
+  清单一致后才改名为 `mwi-shell-<versionCode>.apk`；失败或取消删除 `.part`。
+- 安装前校验与系统安装：使用 PackageManager 校验包名 `com.lgz.mwishell`、`versionCode`
+  等于清单且大于当前应用、签名证书 SHA-256 与当前已安装应用一致（API 28+ 使用
+  `signingInfo`，API 26/27 使用 `signatures`），并再次核对文件大小与 SHA-256；通过后经非导出
+  FileProvider（`com.lgz.mwishell.fileprovider`，仅暴露 `cacheDir/updates/`）以
+  `content://` + `FLAG_GRANT_READ_URI_PERMISSION` + `application/vnd.android.package-archive`
+  调起系统安装器。Manifest 增加 `REQUEST_INSTALL_PACKAGES`。
+- 安装未知应用流程：未授权时跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES`，返回 `onResume` 且已授权
+  时自动继续安装；未授权返回给出提示；调起系统安装器后取消再返回不自动重复弹出。已校验清单与
+  “等待授权 / 已调起安装器”标记保存在 SharedPreferences，设置页 / 安装器期间进程被回收后可恢复；
+  待安装版本不高于当前版本时清理旧状态与缓存。
+- 网络安全配置仅对 `101.133.156.172` 增加 `domain-config` 放行明文 HTTP；`base-config` 仍为
+  `cleartextTrafficPermitted="false"`，Manifest 仍为 `usesCleartextTraffic="false"`。
+- 新增 55 项纯 JVM 单测（`com.lgz.mwishell.update`，8 个测试类）：清单解析 / 校验、版本判定、
+  URL 同源与重定向、SHA-256 流式工具、缓存文件管理、APK 校验规则、本地回环 HTTP 的清单拉取与
+  下载校验（重定向 / 大小 / 哈希 / 取消 / 清理）。
+
+### 变更
+
+- 版本升至 1.4.0（versionCode 15）；“关于”对话框补充应用自身更新的手动检查与系统安装说明。
+- 脚本版本检查仍为仅提醒，不下载脚本正文、不写脚本、不自动升级；原有启动日志、WebView、安全区、
+  下拉操作区与保活逻辑未改动。
+
+### 验证
+
+- `tools/build.sh test`：JUnit 119 项（原 64 项 + 新增 55 项；1 项可选在线源检查跳过）通过；
+  Node bootstrap 19 项（17 项通过，2 项可选跳过）通过。
+- `tools/build.sh release`：生成并签名 `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
+  `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）；`tools/verify.sh`
+  校验签名（v2，证书 SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`）、
+  zipalign 与包信息（`com.lgz.mwishell`、versionCode 15 / 1.4.0、minSdk 26 / targetSdk 35、
+  非 debuggable）通过；静态检查确认合并 Manifest 含 `REQUEST_INSTALL_PACKAGES` 与非导出
+  FileProvider、网络安全配置仅白名单 `101.133.156.172`、9 项菜单及更新类已打入 APK。
+- 调试包 `dist/mwi-shell-1.4.0-debug.apk`（8,957,132 字节，SHA-256
+  `db81973e9e0effdc37a4dec522419392df2a4a0f0beacb267aba91d6129443d1`）同为本地构建产物。
+
+### 验收
+
+- 2026-12-28 在 `emulator-5554`（Android 15 / API 35，WebView 124.0.6367.219）完成基线验收
+  （**PASS**）：从 1.2.1（versionCode 13）同签名覆盖安装 `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，
+  SHA-256 `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）成功，已安装 APK 与
+  本地文件逐字节相同，`versionCode=15` / `versionName=1.4.0`，`firstInstallTime` 保留；冷启动与
+  启动日志正常。
+- “更多”菜单实测 9 项并含“检查应用更新”，原 8 项全部保留；更新服务端口尚未放行时，点击后显示
+  “正在检查应用更新…”→“检查更新失败 / 连接更新服务器超时…”，可重试 / 关闭，重试同样失败，关闭
+  回到首页，无崩溃 / ANR。
+- 1.4.0 的成功检查、下载、未知来源授权与系统安装路径由 1.4.1 端到端验收以 1.4.0 为更新前版本覆盖
+  （见 [ADDENDUM-1.4.1](docs/qa/ADDENDUM-1.4.1.md)）。证据：
+  `docs/qa/evidence/app-update/40-1.4.0-baseline-report.md`（本机，gitignored）。
+
+### 已知限制
+
+- 应用更新只在用户手动点击时触发，不自动检查、下载或安装；更新源固定为单一 HTTP 地址。
+- 基线验收仅覆盖 Android 15 / API 35 模拟器；未在真机、API 26–28 真机或其它厂商 ROM 验证。成功
+  下载、未知来源授权、系统安装器与再次检查“已是最新版本”由 1.4.1 端到端验收以 1.4.0 为更新前
+  版本覆盖（[ADDENDUM-1.4.1](docs/qa/ADDENDUM-1.4.1.md)）；取消下载、断网、校验失败、拒绝授权、
+  取消安装后不重复弹出与进程回收恢复等异常分支尚未端到端实测。
+- 系统清理 `cacheDir` 会丢失待安装包，需要重新检查下载；没有可用系统安装器或签名材料丢失时
+  无法应用内更新。
+
 ## [1.3.0] - 2026-12-28
 
 QA 验收：[ADDENDUM-1.3.0](docs/qa/ADDENDUM-1.3.0.md)

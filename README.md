@@ -6,22 +6,32 @@
 `https://www.milkywayidle.com/game?characterId=681769`，切到其他应用或息屏后页面继续运行，
 直到你在应用里明确退出。6 个油猴脚本及其 `@require` 依赖已内置在 APK 中，离线首次启动也能使用。
 版本检查只提醒有新版本，不下载正文、不写脚本、不自动升级。脚本管理里可以逐个开关，也可以执行
-脚本注册的菜单命令。
+脚本注册的菜单命令。应用自身更新需要手动检查：在 **更多 → 检查应用更新** 中确认后下载、校验并
+交给系统安装器安装，不会自动检查或自动安装。
 
-**当前版本：1.3.0（versionCode 14）**<br>
-**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.3.0.apk` · Android 8.0+ · 约 7.0 MB（7,382,154 字节）<br>
-**SHA-256：** `19ef8f492c1ee6c84224ef935442e7307a766b604b6c42552953a585789ec523`
+**当前版本：1.4.1（versionCode 16）**<br>
+**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.4.1.apk` · Android 8.0+ · 约 7.1 MB（7,419,622 字节）<br>
+**SHA-256：** `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`
 
 校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录的调试包
-`dist/mwi-shell-1.3.0-debug.apk`（8,878,470 字节，SHA-256
-`b1e558facbdda49ef3330143003c13d2f149e5987c37dbbaa3121a816b93058f`，允许 WebView DevTools）
-和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；升级请使用 1.3.0。
-1.2.1 是上一版（versionCode 13）；1.2.0 是已被取代的 FAIL 中间版，不要安装；1.1.6 仅包含长按不复制的热修复。
+`dist/mwi-shell-1.4.1-debug.apk`（8,929,327 字节，SHA-256
+`fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`，允许 WebView DevTools）
+和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；升级请使用 1.4.1。
+1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力（版本号更高）。**1.4.1 与 1.4.0 的 QA
+验收结论均为 PASS**（2026-12-28，Android 15 / API 35 模拟器；详见「验证与开发」及
+[ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md)、[ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md)）：
+1.4.0 验证同签名覆盖安装、九项菜单与检查更新超时失败 / 重试 / 关闭；1.4.1 在 1.4.0 上经应用内
+“检查应用更新”从远程主机下载 7,419,622 字节 APK、校验后经系统安装器覆盖升级成功。
+1.4.0 是上一版（versionCode 15，首个包含应用自更新能力的版本，本机产物
+`dist/mwi-shell-1.4.0.apk`：7,419,618 字节，SHA-256
+`f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）。1.3.0（versionCode 14）
+是更早的 PASS 版本；1.2.1（versionCode 13）是更早的 PASS 版本；1.2.0 是已被取代的 FAIL 中间版，
+不要安装；1.1.6 仅包含长按不复制的热修复。
 
 ## 安装与首次使用
 
-1. 先在本地按「验证与开发」的从源码构建步骤生成 `dist/mwi-shell-1.3.0.apk`。把该 APK 传到手机，
-   用文件管理器打开，允许“安装未知应用”后安装。也可以用 `adb install -r dist/mwi-shell-1.3.0.apk`。
+1. 先在本地按「验证与开发」的从源码构建步骤生成 `dist/mwi-shell-1.4.1.apk`。把该 APK 传到手机，
+   用文件管理器打开，允许“安装未知应用”后安装。也可以用 `adb install -r dist/mwi-shell-1.4.1.apk`。
    已安装旧版时可以直接覆盖安装，数据和登录状态保留。
 2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层显示
    “启动日志”（见下一节），把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
@@ -70,9 +80,44 @@
   返回键会先收起已展开的操作区。展开时网页被拦截，不会误点或滚动。
 - 展开的总空隙为 `max(164dp, 顶部安全区 S + 116dp)`：安全区为 48dp 时是 164dp；手动设成更大的
   安全区时随 S 增长，安全区已计入、不会再叠加一次。底部安全区不参与这个空隙。
-- **更多**菜单八项：检查脚本更新 / 脚本菜单 / 保活状态与电池优化 / 顶部安全区 / 底部安全区 /
-  下拉触发区 / 退出游戏 / 关于。
+- **更多**菜单九项：检查脚本更新 / 检查应用更新 / 脚本菜单 / 保活状态与电池优化 / 顶部安全区 /
+  底部安全区 / 下拉触发区 / 退出游戏 / 关于。
 - 设计稿：[下拉操作区设计板](docs/designs/pulldown-actions-v1-board.png)、[docs/designs/README.md](docs/designs/README.md)。
+
+## 应用自身更新
+
+- 入口：**更多 → 检查应用更新**。只在手动点击时检查，不在后台自动检查、自动下载或自动安装。
+- 更新清单地址固定为 `http://101.133.156.172:18080/mwi/update.json`。应用仅对 `101.133.156.172`
+  放行明文 HTTP，其余域名仍强制 HTTPS。
+- 状态与操作：
+  - **检查中**：对话框显示“正在检查应用更新…”，可点“取消”。
+  - **已是最新**：远端 `versionCode` 不大于当前值（包括更低）时显示“已是最新版本”，不提供降级。
+  - **发现新版本**：弹窗显示当前版本、新版本名称与 `versionCode`、安装包大小和更新说明，按钮
+    “立即更新 / 稍后”。只有远端 `versionCode` 严格大于当前应用时才出现。
+  - **下载中**：显示版本、已下载字节 / 总字节与百分比，可点“取消下载”。
+  - **下载完成待安装**：安装包已通过完整性与包信息校验，弹窗提供“立即安装 / 稍后”。
+  - **下载失败 / 安装失败**：显示中文失败原因；可点“重试”（重新下载）或“关闭”。
+  - **检查更新失败**：显示原因，可点“重试”或“关闭”。
+- 清单字段固定为 `versionCode`、`versionName`、`apkUrl`、`sha256`（64 位十六进制）、`sizeBytes`、
+  `changelog`（字符串或 `null`）。响应体不超过 64 KiB；`apkUrl` 必须与清单同源（scheme / host /
+  port），重定向只允许同源且最多 3 次；APK 上限 150 MiB。字段、类型、长度或 URL 不合法时按
+  “检查更新失败”处理，不会下载或安装。
+- 下载先写入应用私有缓存 `cacheDir/updates/mwi-shell-<versionCode>.apk.part`；只有实际字节数与
+  `sizeBytes` 一致且 SHA-256 与清单一致后，才改名为 `mwi-shell-<versionCode>.apk`。任何失败或
+  取消都会删除 `.part`。请求超时：连接 15 秒、读取 30 秒，清单请求总时长上限 30 秒。
+- 安装前用 PackageManager 校验：包名必须为 `com.lgz.mwishell`；APK 的 `versionCode` 必须等于
+  清单且严格大于当前应用；签名证书（SHA-256）必须与当前已安装应用一致；同时再次核对文件大小与
+  SHA-256。任一不通过都会删除待安装文件并显示“安装失败”。
+- 校验通过后通过非导出的 FileProvider（authority `com.lgz.mwishell.fileprovider`，只暴露
+  `cacheDir/updates/`）生成 `content://` URI，带 `FLAG_GRANT_READ_URI_PERMISSION` 与
+  `application/vnd.android.package-archive` 调起系统安装器，由你确认安装。
+- 未授予“安装未知应用”时：点击“立即安装”会先打开本应用的对应系统设置页；授权后返回应用自动
+  继续安装。未授权返回则给出提示，不会反复打开设置。调起系统安装器后，即使你取消安装再返回，
+  也不会自动重复弹出安装器；需要时再次点击 **检查应用更新 → 立即安装**。
+- 待安装状态（已校验清单以及“等待授权 / 已调起安装器”标记）保存在应用私有 SharedPreferences
+  中，设置页或安装器期间进程被回收后，重新打开应用可以继续；待安装版本不高于当前应用版本时，
+  旧状态与缓存会被清理。系统清理缓存目录可能导致待安装包丢失，此时需重新检查并下载。
+- 清单格式、校验与状态机约定见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 的「应用自更新」。
 
 ## 顶部安全区
 
@@ -245,7 +290,10 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
   （约 `#44464F`）；应用固定暗色主题也改不了 SystemUI 的图标 tint（系统 Camera 应用也能看到同样
   现象）。把系统切到深色主题或改用系统手势导航后图标显示正常。应用内 Material sheet / 对话框打开
   时由它们自己的窗口绘制导航栏，图标可读。
-- 应用不提供应用自身的自动更新。以后拿到新 APK 时，用同一签名覆盖安装即可；签名材料
+- **应用自身更新是手动的**：只在 **更多 → 检查应用更新** 中触发，不自动检查、下载或安装；更新源
+  固定为 `http://101.133.156.172:18080/mwi/update.json`，仅该主机放行明文 HTTP。没有可用的系统
+  安装器、未授予“安装未知应用”、或下载 / 校验失败时无法安装；取消系统安装后不会自动重新弹出。
+  系统可能清理缓存中的待安装包。应用内更新要求新 APK 与已安装应用签名一致；签名材料
   （`keystore/mwi-shell-release.jks` 与仓库根 `keystore.properties`）不在公开仓库中，必须保存在
   私有备份里，否则无法覆盖升级（只能卸载重装，游戏登录和本地脚本数据会丢）。见
   [docs/SIGNING.md](docs/SIGNING.md)。
@@ -256,7 +304,64 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 `docs/qa/REPORT.md` 记录最初的逐项验收与实测证据。`docs/qa/` 下的报告与脚本保留在仓库中；
 `docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
-**1.3.0 的 QA 验收结论为 PASS**，详见
+
+**1.4.1 的 QA 验收结论为 PASS**（应用内自更新端到端，Android 15 / API 35 模拟器，2026-12-28），
+详见 [docs/qa/ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md) 与本机证据
+`docs/qa/evidence/app-update/50-e2e-update-report.md`（证据目录被 gitignore，仅本机保留）：
+
+- 在 `emulator-5554`（Android 15 / API 35，WebView 124.0.6367.219）上，1.4.0 通过
+  **更多 → 检查应用更新** 请求 `http://101.133.156.172:18080/mwi/update.json`，弹窗显示当前 1.4.0
+  （versionCode 15）→ 新版本 1.4.1（versionCode 16）、大小与更新说明；点击“立即更新”后从同源下载
+  **7,419,622 字节** APK（远程访问日志：17:35:25 `GET /mwi/update.json 200 561`、17:36:18
+  `GET /mwi/mwi-shell-1.4.1.apk 200 7419622`），显示进度并在校验完成后显示“更新已下载”。
+- 点击“立即安装”跳转系统“安装未知应用”设置页，开启“Allow from this source”后返回，应用
+  `onResume` 自动继续并调起系统安装器；在系统安装器确认 Update 后覆盖安装成功
+  （`installerPackageName=com.google.android.packageinstaller`，`firstInstallTime` 保留）。
+- 更新后 `versionCode=16` / `versionName=1.4.1`，已安装 APK 大小与 SHA-256
+  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3` 与清单一致；v2 签名证书
+  `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8` 与 1.4.0 相同；旧进程退出
+  原因 `PACKAGE UPDATED`（非崩溃）；更新后启动与显式冷启动正常，再次检查显示“已是最新版本：
+  1.4.1（versionCode 16）”，“关于”显示版本 1.4.1，无崩溃 / ANR。
+- 本次 QA 仅覆盖 Android 15 / API 35 模拟器上的主成功路径（另含 1.4.0 的检查超时失败态）；未在
+  真机、API 26–28 真机或其它 ROM 验证，取消下载 / 断网 / 校验失败 / 拒绝授权 / 进程回收等异常分支
+  未端到端实测；证据与限制见 addendum。
+
+**1.4.0 的 QA 验收结论为 PASS**（应用自更新基线，Android 15 / API 35 模拟器，2026-12-28），详见
+[docs/qa/ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md) 与本机证据
+`docs/qa/evidence/app-update/40-1.4.0-baseline-report.md`：
+
+- 从 1.2.1（versionCode 13）以同一 release 签名 `adb install -r` 覆盖安装
+  `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
+  `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`，证书 SHA-256 同上）成功；
+  已安装 APK 与本地 `dist` 文件逐字节相同，冷启动与“启动日志”正常。
+- “更多”菜单实测 **9 项**（新增“检查应用更新”，原 8 项入口全部保留）；更新服务端口尚未放行时，
+  “检查应用更新”显示“正在检查应用更新…”→“检查更新失败 / 连接更新服务器超时…”，可“重试”或
+  “关闭”，重试同样失败，关闭后回到首页，进程稳定、无崩溃 / ANR。
+- 1.4.0 的成功检查、下载、未知来源授权与系统安装路径由 1.4.1 端到端验收以 1.4.0 为更新前版本覆盖
+  （同一套更新实现）。
+
+**构建 / 自动测试与静态校验（1.4.1 当前产物）**：
+
+- `tools/build.sh test` 通过：JUnit **119** 项（`com.lgz.mwishell.update` 55 项；1 项可选在线源检查
+  跳过）+ Node bootstrap **19** 项（17 项通过，2 项可选跳过）。独立审查以 `--rerun-tasks` 复核结果
+  一致，未发现阻断 / 高 / 中问题。
+- `tools/build.sh release` 通过，生成并签名 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
+  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）：`apksigner verify` 为 v2
+  签名，证书 SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`；
+  `aapt2 dump badging` 为 `com.lgz.mwishell`、versionCode 16 / versionName 1.4.1、minSdk 26 /
+  targetSdk 35、非 debuggable；`zipalign` 通过。合并后的 Manifest 含 `REQUEST_INSTALL_PACKAGES`
+  与非导出的 FileProvider；`network_security_config` 仅对 `101.133.156.172` 放行明文；更新相关
+  类、菜单与字符串已打入 APK。调试包 `dist/mwi-shell-1.4.1-debug.apk`（8,929,327 字节，SHA-256
+  `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`）。
+- 1.4.0 基线产物保留在本机 `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
+  `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）。
+- 更新 UI 只提供中文文案；下载与校验在单线程后台执行，回调切回主线程；Activity 销毁时清除监听并
+  关闭对话框。独立审查的低优先级后续项（下载整体 / 停滞时长上限、恢复待安装状态前预哈希、关键
+  pending 标记改用 `commit()`、少量主线程清理 IO、补边界单测、文档措辞 / 注释）未纳入 1.4.1，
+  记录在 [ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md) 的「独立审查与后续改进」；QA 观察到的
+  检查失败文案重复记在 [ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md) 的「观察与局限」。
+
+**1.3.0 的 QA 验收结论为 PASS**（历史），详见
 [docs/qa/ADDENDUM-1.3.0.md](docs/qa/ADDENDUM-1.3.0.md)（新增启动日志；JUnit 64 项 / Node 19 项，
 Android 15 / API 35 模拟器冷启动、自动/点击收起、重新载入与 M1 边界修复复验）。
 **1.2.1 的 QA 验收结论为 PASS**（历史），详见
@@ -270,7 +375,7 @@ Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWIT
 [docs/qa/ADDENDUM-1.1.3.md](docs/qa/ADDENDUM-1.1.3.md)（PASS），更早见
 [docs/qa/ADDENDUM-1.0.3.md](docs/qa/ADDENDUM-1.0.3.md)。
 
-1.3.0 的本轮验证覆盖：启动日志面板（处理项清单 / 当前项 / 每项耗时 / 实时总耗时 / 后台检查灰显）、
+1.3.0 的历史验证覆盖：启动日志面板（处理项清单 / 当前项 / 每项耗时 / 实时总耗时 / 后台检查灰显）、
 2 秒自动收起与点击收起、`EXTRA_RELOAD` 重新载入新一轮、M1 边界（`onPageFinished` 等待脚本期间
 顶层跳转）动态复现与修复复验。1.2.1 的历史验证覆盖：全新数据 + 飞行模式离线 seed（seed 6 个，恢复网络后 6 脚本全
 start/ok）、seed 幂等；1.1.6→1.2.1 升级 seed 写入 6 个脚本，sunny 的停用状态保留，
@@ -282,10 +387,10 @@ G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全�
 WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
 
 ```sh
-tools/build.sh test   # JUnit 64 项（1 项可选在线源检查跳过）+ Node bootstrap 19 项（2 项可选跳过）
+tools/build.sh test   # JUnit 119 项（1 项可选在线源检查跳过）+ Node bootstrap 19 项（2 项可选跳过）
 ```
 
-1.3.0 未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
+1.3.0 历史未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
 后台版本检查若在启动完成后才结束，完成态面板不会刷新该行；慢网络下 `onPageFinished` 可迟至约 84 秒才触发，
 期间面板一直显示“游戏页面加载”（沿用既有加载完成边界）；页面错误层 / 渲染进程崩溃 / seed 失败路径为
 静态审查与既有单测覆盖，未在模拟器动态触发。其余限制沿用 [1.2.1 QA 报告](docs/qa/ADDENDUM-1.2.1.md)：
@@ -305,8 +410,8 @@ git clone https://github.com/lgzzzz/mwi-webview.git mwi-webview
 cd mwi-webview
 source tools/android-env.sh
 tools/build.sh test      # JUnit + Node 测试
-tools/build.sh debug     # 生成 dist/mwi-shell-1.3.0-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
-tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.3.0.apk
+tools/build.sh debug     # 生成 dist/mwi-shell-1.4.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
+tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.4.1.apk
 ```
 
 `dist/` 是本地构建输出，已 gitignore、不入库。构建 release 前，先从私有备份恢复
@@ -318,7 +423,8 @@ tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shel
 顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
 `PulldownTriggerSettings` / `PulldownTriggerSheet` / `NoTextSelectionGuard` 等），`.../engine/`
 是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、metadata 版本检查（`MetaUpdateChecker`）、
-GM 兼容层和注入；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
+GM 兼容层和注入；`.../update/` 是应用自更新（清单解析与校验、同源与版本判定、SHA-256、下载器、
+APK 安装前校验、`AppUpdateController` 状态机）；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
 `require-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在
 `app/src/test/`。
 

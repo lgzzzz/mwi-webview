@@ -5,6 +5,9 @@
         android:id="@+id/action_check_updates"
         android:title="@string/action_check_updates" />
     <item
+        android:id="@+id/action_check_app_update"
+        android:title="@string/action_check_app_update" />
+    <item
         android:id="@+id/action_script_menu"
         android:title="@string/action_script_menu" />
     <item

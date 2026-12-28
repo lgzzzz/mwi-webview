@@ -11,11 +11,13 @@
 | 文件 | 内容 |
 |---|---|
 | [REPORT.md](REPORT.md) | 最初的独立 QA 报告（1.0.0）：逐项验收、可重复命令与实测证据 |
-| `ADDENDUM-*.md` | 各版本验收补充：1.0.1、1.0.3、1.1.3、1.1.4、1.1.5、1.1.6、1.2.0、1.2.1、1.3.0；最新为 [ADDENDUM-1.3.0.md](ADDENDUM-1.3.0.md)（PASS，启动日志），1.2.0 是 FAIL 中间版 |
+| [ADDENDUM-1.4.1.md](ADDENDUM-1.4.1.md) | 当前最新验收（**PASS**，2026-12-28）：1.4.0 → 1.4.1 应用内检查更新、远程下载校验、未知来源授权与系统安装器覆盖升级（Android 15 / API 35 模拟器） |
+| [ADDENDUM-1.4.0.md](ADDENDUM-1.4.0.md) | 1.4.0 基线验收（**PASS**，2026-12-28）：1.2.1 同签名覆盖安装、九项菜单、18080 未放行时检查超时失败 / 重试 / 关闭（Android 15 / API 35 模拟器） |
+| `ADDENDUM-*.md` | 更早版本验收补充：1.0.1、1.0.3、1.1.3、1.1.4、1.1.5、1.1.6、1.2.0、1.2.1、1.3.0（最近历史为 [ADDENDUM-1.3.0.md](ADDENDUM-1.3.0.md)，PASS，启动日志；1.2.0 是 FAIL 中间版） |
 | [PLAN.md](PLAN.md) | 最初的 QA 计划与验收清单 |
 | [PLAN-1.1.4.md](PLAN-1.1.4.md)、[PLAN-1.2.0.md](PLAN-1.2.0.md) | 对应版本的验收准备 |
 
-旧版报告与 addendum 原样保留，作为历史记录；当前验收结论以 1.3.0 为准。
+旧版报告与 addendum 原样保留，作为历史记录；当前验收结论以 1.4.1 为准（1.4.0 基线同为 PASS）。
 
 ## 脚本
 
@@ -33,3 +35,8 @@
 `docs/qa/evidence/` 是验收时采集的本地证据（截图、日志、数据库等），被 `.gitignore` 忽略，不随仓库分发。
 克隆仓库后该目录不存在；报告与 addendum 中引用的 `docs/qa/evidence/...` 路径（以及其下的
 `01_hashes.txt` 等文件名）在克隆仓库中无法打开，需要时按对应报告中的命令在本机重新采集。
+
+1.4.0 / 1.4.1 的验收证据在本机 `docs/qa/evidence/app-update/`：`00`–`12` 为 1.2.1 准备，`20`–`40`
+为 1.4.0 基线（[40-1.4.0-baseline-report.md](evidence/app-update/40-1.4.0-baseline-report.md)），
+`50`–`74`、`99` 为 1.4.1 端到端（[50-e2e-update-report.md](evidence/app-update/50-e2e-update-report.md)、
+校验清单 `99-sha256sums.txt`）。

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- All app traffic is HTTPS; script sources and the game URL must not fall back to cleartext. -->
+    <!-- HTTPS everywhere, except the single fixed app-update host below (manifest + APK). -->
     <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">101.133.156.172</domain>
+    </domain-config>
 </network-security-config>
