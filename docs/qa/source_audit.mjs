@@ -7,7 +7,28 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (p) => readFileSync(join(ROOT, p), "utf8");
-const main = read("app/src/main/java/com/lgz/mwishell/MainActivity.java");
+// MainActivity's runtime logic lives in its same-package collaborators. Audit
+// them as one unit, in call/creation order, so the requirement checks keep
+// their original scope without pulling in App/KeepAliveService.
+const MAIN_RUNTIME_FILES = [
+  "MainActivity.java",
+  "SafeAreaController.java",
+  "StartupCoordinator.java",
+  "StartupPageController.java",
+  "StartupEventRouter.java",
+  "StartupPanelRenderer.java",
+  "WebViewHost.java",
+  "MwiWebViewClient.java",
+  "MwiChromeClient.java",
+  "PageFlow.java",
+  "PulldownActions.java",
+  "ScriptManager.java",
+  "AppUpdateUi.java",
+  "SystemDialogs.java",
+];
+const main = MAIN_RUNTIME_FILES
+  .map((f) => read("app/src/main/java/com/lgz/mwishell/" + f))
+  .join("\n");
 const app = read("app/src/main/java/com/lgz/mwishell/App.java");
 const svc = read("app/src/main/java/com/lgz/mwishell/KeepAliveService.java");
 const notify = read("app/src/main/java/com/lgz/mwishell/NotificationHelper.java");
@@ -41,14 +62,14 @@ check("B3", "WebView file/content access disabled", [
 check("B3b", "mixed content never allowed", main.includes("MIXED_CONTENT_NEVER_ALLOW"));
 check("B4", "renderer priority IMPORTANT", main.includes("setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)"));
 check("B5", "JS alert/confirm/prompt handlers", ["onJsAlert(", "onJsConfirm(", "onJsPrompt("].every((s) => main.includes(s)));
-check("B6", "game hosts stay in WebView; external http(s) opened externally", main.includes("isGameHost(") && main.includes("openExternally(uri)"));
+check("B6", "game hosts stay in WebView; external http(s) opened externally", main.includes(".isGameHost(") && main.includes(".openExternally("));
 check("B7", "WebView debugging only in debug builds", /if \(BuildConfig\.DEBUG\)\s*\{\s*WebView\.setWebContentsDebuggingEnabled\(true\)/.test(main));
 check("C1", "first-run loading text exact", strings.includes("正在从来源站点获取脚本（仅首次需要）"));
 check("C5", "first-run failure offers retry and enter anyway", strings.includes("name=\"retry_fetch\"") ? true : dialogScripts.includes("retry_fetch") || read("app/src/main/res/layout/activity_main.xml").includes("retry_fetch"));
 check("C5b", "enter anyway string + button id", strings.includes("仍然进入游戏") && read("app/src/main/res/layout/activity_main.xml").includes("enter_anyway"));
 check("C7", "first-run decision on hasInstalledScripts; cached path loads URL", main.includes("!engine.hasInstalledScripts()") && main.includes("loadGameUrl()"));
 check("C8", "catalog rows enabled by default", /v\.put\("enabled",\s*1\)/.test(store));
-check("C9", "engine.install before first loadUrl", main.indexOf("engine.install()") >= 0 && main.indexOf("engine.install()") < main.indexOf("webView.loadUrl(GAME_URL)"));
+check("C9", "engine.install before first loadUrl", main.indexOf("engine.install()") >= 0 && main.indexOf("engine.install()") < main.search(/webView\.loadUrl\((?:MainActivity\.)?GAME_URL\)/));
 check("C9b", "bridge added only in engine install", (main.match(/addJavascriptInterface/g) || []).length === 0 && (engine.match(/addJavascriptInterface/g) || []).length === 1);
 check("C10", "no script body literals in assets; only bootstrap in assets", existsSync(join(ROOT, "app/src/main/assets/mwi-bootstrap.js")));
 check("D1", "foreground check + service periodic check", app.includes("FOREGROUND_CHECK_MIN_INTERVAL_MS") && svc.includes("PERIODIC_CHECK_INTERVAL_MS"));
