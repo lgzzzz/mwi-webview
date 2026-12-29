@@ -514,6 +514,82 @@ public class StartupTraceTest {
     }
 
     @Test
+    public void resetStepReturnsTerminalStepToPendingAndCanRestart() {
+        FakeClock clock = new FakeClock(1000);
+        StartupTrace trace = new StartupTrace(1000, clock);
+        trace.defineStep("script:a", "Script A", false);
+        trace.defineStep("other", "Other", false);
+
+        trace.startStep("script:a");
+        clock.advance(30);
+        trace.finishStep("script:a", StartupTrace.Status.FAILED, "旧文档失败");
+        trace.startStep("other");
+        clock.advance(20);
+        long totalBefore = trace.getTotalMs();
+
+        trace.resetStep("script:a");
+
+        StartupTrace.Step reset = trace.getStep("script:a");
+        assertEquals(StartupTrace.Status.PENDING, reset.status);
+        assertEquals(0, reset.startedAtMs);
+        assertEquals(0, reset.endedAtMs);
+        assertEquals("", reset.detail);
+        assertEquals(0, trace.getElapsedMs("script:a"));
+        // The reset step is not the current one; other steps and the total are untouched.
+        assertEquals("other", trace.getCurrentStep().id);
+        assertEquals(StartupTrace.Status.RUNNING, trace.getStep("other").status);
+        assertEquals(1030, trace.getStep("other").startedAtMs);
+        assertEquals(totalBefore, trace.getTotalMs());
+        assertEquals(2, trace.getSteps().size());
+
+        int indexBefore = -1;
+        for (int i = 0; i < trace.getSteps().size(); i++) {
+            if ("script:a".equals(trace.getSteps().get(i).id)) {
+                indexBefore = i;
+            }
+        }
+        assertEquals(0, indexBefore);
+
+        trace.startStep("script:a");
+        clock.advance(10);
+        trace.finishStep("script:a", true, "新文档成功");
+        StartupTrace.Step rerun = trace.getStep("script:a");
+        assertEquals(StartupTrace.Status.DONE, rerun.status);
+        assertEquals(1050, rerun.startedAtMs);
+        assertEquals(1060, rerun.endedAtMs);
+        assertEquals(10, trace.getElapsedMs("script:a"));
+        assertEquals("新文档成功", rerun.detail);
+    }
+
+    @Test
+    public void resetStepIsNoOpWhenCompletedOrUnknown() {
+        FakeClock clock = new FakeClock(1000);
+        StartupTrace trace = new StartupTrace(1000, clock);
+        trace.defineStep("a", "A", false);
+        trace.startStep("a");
+        clock.advance(10);
+        trace.finishStep("a", true, "done");
+
+        // null / unknown ids never create steps.
+        trace.resetStep(null);
+        trace.resetStep("unknown");
+        assertNull(trace.getStep("unknown"));
+        assertEquals(1, trace.getSteps().size());
+
+        clock.advance(40);
+        trace.complete();
+        long total = trace.getTotalMs();
+        trace.resetStep("a");
+
+        StartupTrace.Step step = trace.getStep("a");
+        assertEquals(StartupTrace.Status.DONE, step.status);
+        assertEquals(1010, step.endedAtMs);
+        assertEquals("done", step.detail);
+        assertEquals(total, trace.getTotalMs());
+        assertTrue(trace.isCompleted());
+    }
+
+    @Test
     public void unknownAndNullIdsAreSafe() {
         FakeClock clock = new FakeClock(1000);
         StartupTrace trace = new StartupTrace(1000, clock);

@@ -27,6 +27,8 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+import okhttp3.Dispatcher;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -68,11 +70,38 @@ public final class UserscriptEngine {
                 return t;
             });
 
+    /** Deadline for one metadata check round (six @updateURL requests in parallel). */
+    private static final long META_CHECK_DEADLINE_MS = 10_000L;
+
+    /**
+     * Workers for the parallel metadata check. Shared and never shut down; the refresh
+     * round itself is still serialized on {@link #REFRESH_EXECUTOR}.
+     */
+    private static final ExecutorService META_FETCH_EXECUTOR =
+            Executors.newFixedThreadPool(6, r -> {
+                Thread t = new Thread(r, "mwi-meta-fetch");
+                t.setDaemon(true);
+                return t;
+            });
+
+    /**
+     * Serial prefetch of script bundles so the synchronous document-start bootstrap reads
+     * already-built JSON from {@link GmBridge}'s cache instead of SQLite.
+     */
+    private static final ExecutorService BUNDLE_PREFETCH_EXECUTOR =
+            Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "mwi-bundle-prefetch");
+                t.setDaemon(true);
+                return t;
+            });
+
     private final Context appContext;
     private final WebView webView;
     private final ScriptStore store;
     private final GmBridge bridge;
     private final OkHttpClient http;
+    /** Dedicated client for metadata checks; short timeouts, separate dispatcher. */
+    private final OkHttpClient metaHttp;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private final Object refreshLock = new Object();
@@ -111,6 +140,18 @@ public final class UserscriptEngine {
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
                 .build();
+        // The shared http client above stays untouched for GM_xmlhttpRequest; metadata
+        // checks get their own dispatcher and tight per-call timeouts.
+        this.metaHttp = http.newBuilder()
+                .dispatcher(new Dispatcher())
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(6, TimeUnit.SECONDS)
+                .writeTimeout(4, TimeUnit.SECONDS)
+                .callTimeout(8, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .retryOnConnectionFailure(true)
+                .build();
         this.bridge = new GmBridge(appContext, webView, store, http);
         // 1.2.0: the scripts are bundled in the APK. Seed them synchronously so
         // hasInstalledScripts()/hasReadyScripts() are already true before install()/loadUrl.
@@ -140,13 +181,17 @@ public final class UserscriptEngine {
             if (!r.errors.isEmpty()) {
                 seedError = r.summary();
                 Log.w(TAG, "seed builtins failed: " + seedError);
+                bridge.clearBundleCache();
                 return false;
             }
             seedError = null;
+            bridge.clearBundleCache();
+            scheduleBundlePrefetch();
             return true;
         } catch (Throwable t) {
             seedError = ErrorText.describe(t);
             Log.w(TAG, "seed builtins threw", t);
+            bridge.clearBundleCache();
             return false;
         }
     }
@@ -165,6 +210,68 @@ public final class UserscriptEngine {
                 out.write(buf, 0, n);
             }
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    // ------------------------------------------------------------------ bundle prefetch
+
+    /**
+     * Schedules a cold-cache prefetch of all enabled + installed script bundles. Runs on
+     * a single daemon thread; the task checks {@link #closed} between scripts and never
+     * lets an exception escape.
+     */
+    private void scheduleBundlePrefetch() {
+        if (closed) {
+            return;
+        }
+        try {
+            BUNDLE_PREFETCH_EXECUTOR.execute(this::prefetchBundles);
+        } catch (RejectedExecutionException e) {
+            Log.w(TAG, "bundle prefetch submit failed", e);
+        }
+    }
+
+    private void prefetchBundles() {
+        if (closed) {
+            return;
+        }
+        List<ScriptRow> rows;
+        try {
+            rows = store.loadEnabledInstalled();
+            // Stable sort: document-start scripts first (the bootstrap runs those
+            // synchronously at document start), catalog order within each run-at group.
+            Collections.sort(rows, (a, b) -> Integer.compare(
+                    runAtPriority(a.runAt), runAtPriority(b.runAt)));
+        } catch (Throwable t) {
+            Log.w(TAG, "bundle prefetch: loading script list failed", t);
+            return;
+        }
+        for (ScriptRow r : rows) {
+            if (closed) {
+                return;
+            }
+            try {
+                bridge.warmScriptBundle(r.id);
+            } catch (Throwable t) {
+                Log.w(TAG, "bundle prefetch failed for " + r.id, t);
+            }
+        }
+    }
+
+    /** Bootstrap execution order; unknown run-at values behave like document-idle. */
+    private static int runAtPriority(String runAt) {
+        if (runAt == null) {
+            return 3;
+        }
+        switch (runAt) {
+            case "document-start":
+                return 0;
+            case "document-body":
+                return 1;
+            case "document-end":
+                return 2;
+            default:
+                return 3;
         }
     }
 
@@ -316,6 +423,8 @@ public final class UserscriptEngine {
             return;
         }
         store.setEnabled(id, enabled);
+        bridge.clearBundleCache();
+        scheduleBundlePrefetch();
         Log.i(TAG, "setEnabled " + id + "=" + enabled);
     }
 
@@ -429,8 +538,11 @@ public final class UserscriptEngine {
         RefreshResult result;
         try {
             // 1.2.0: metadata-only check. MetaUpdateChecker has no save-install path and
-            // never fetches the @downloadURL / @require endpoints.
-            result = MetaUpdateChecker.check(job.checkUpdates, store, this::httpGet);
+            // never fetches the @downloadURL / @require endpoints. The six metadata
+            // requests run in parallel on META_FETCH_EXECUTOR within a 10s round deadline;
+            // the refresh round itself stays serialized on REFRESH_EXECUTOR.
+            result = MetaUpdateChecker.check(job.checkUpdates, store, this::httpGetMeta,
+                    META_FETCH_EXECUTOR, META_CHECK_DEADLINE_MS);
         } catch (Throwable t) {
             Log.w(TAG, "refresh failed", t);
             result = new RefreshResult();
@@ -467,24 +579,51 @@ public final class UserscriptEngine {
         });
     }
 
-    private String httpGet(String url) throws IOException {
-        Request request = new Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "*/*")
-                .build();
-        try (Response resp = http.newCall(request).execute()) {
-            if (!resp.isSuccessful()) {
-                throw new IOException("HTTP " + resp.code()
-                        + (resp.message() == null || resp.message().isEmpty()
-                        ? "" : " " + resp.message()));
-            }
-            ResponseBody body = resp.body();
-            if (body == null) {
-                return "";
-            }
-            return body.string();
+    /**
+     * Fetches one script metadata document for the update check using the dedicated
+     * {@link #metaHttp} client. Logs host, elapsed time and outcome; the full URL (which
+     * may carry a query string) is never logged.
+     */
+    private String httpGetMeta(String url) throws IOException {
+        long startedAt = System.nanoTime();
+        HttpUrl httpUrl = HttpUrl.parse(url);
+        // Log only the host: metadata URLs may carry a query string, never log the full URL.
+        String host = httpUrl == null ? "?" : httpUrl.host();
+        if (httpUrl == null) {
+            IOException e = new IOException("invalid url");
+            Log.w(TAG, "meta fetch failed host=" + host
+                    + " elapsedMs=" + elapsedMs(startedAt)
+                    + " error=" + ErrorText.describe(e));
+            throw e;
         }
+        try {
+            Request request = new Request.Builder()
+                    .url(httpUrl)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept", "*/*")
+                    .build();
+            try (Response resp = metaHttp.newCall(request).execute()) {
+                if (!resp.isSuccessful()) {
+                    throw new IOException("HTTP " + resp.code()
+                            + (resp.message() == null || resp.message().isEmpty()
+                            ? "" : " " + resp.message()));
+                }
+                ResponseBody body = resp.body();
+                String text = body == null ? "" : body.string();
+                Log.i(TAG, "meta fetch ok host=" + host
+                        + " elapsedMs=" + elapsedMs(startedAt));
+                return text;
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "meta fetch failed host=" + host
+                    + " elapsedMs=" + elapsedMs(startedAt)
+                    + " error=" + ErrorText.describe(e));
+            throw e;
+        }
+    }
+
+    private static long elapsedMs(long startedNanos) {
+        return (System.nanoTime() - startedNanos) / 1_000_000L;
     }
 
     private static boolean notEmpty(String s) {

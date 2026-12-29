@@ -6,17 +6,36 @@
 
 ## [1.5.0] - 2026-12-29
 
-QA 验收：[ADDENDUM-1.5.0](docs/qa/ADDENDUM-1.5.0.md)（**PASS**，启动日志实时上传与 `lgz` 托管；debug 构建，Android 15 / API 35 模拟器）
+QA 验收：[ADDENDUM-1.5.0](docs/qa/ADDENDUM-1.5.0.md)（**PASS**，启动日志实时上传与 `lgz` 托管；合并后最终回归 + 合并前完整验收；debug 构建，Android 15 / API 35 模拟器）
 
 ### 变更
 
 - 版本升至 1.5.0（versionCode 17）。**远程 `update.json` 仍为 1.4.1（versionCode 16），本次未发布
   1.5.0，也未构建 release APK**（工作树缺少 release 签名材料）；端到端验收使用 debug 包。
+- 合入主分支提交“优化启动加载与脚本检查耗时”，启动与版本检查体验有以下变化：
+  - 启动完成边界改为 **DOM 就绪（bootstrap 的 `dom-ready` 事件，`onPageFinished` 兜底）+
+    全部启用脚本完成**：DOM 就绪后若仍有脚本未上报结果，最多再等 2 秒，超时的脚本标记为跳过；
+    若 15 秒内仍未进入可交互流程（DOM 就绪事件和 `onPageFinished` 都未到达），兜底收尾并显示
+    页面，未完成的页面/脚本步骤标记为跳过（`page.domready` 显示“等待超时，页面未就绪”）。真实的
+    页面加载失败、HTTP/SSL 错误和渲染进程崩溃仍优先进入错误层。
+  - “游戏页面加载”（页面资源，`page.resources`）改为后台步骤：`onPageStarted` 开始、
+    `onPageFinished` 结束并补记实际耗时，显示为灰显的“后台·不阻塞”，不计入总耗时；完成后的
+    2 秒面板保持期内会刷新该行，trace 完成后晚到只补记日志/行。
+  - 后台脚本版本检查错峰到页面可交互（启动日志收尾前）才启动，不再与首屏资源加载同时抢网络；
+    回到前台时页面正在加载也跳过。6 个 metadata 请求并行发出，单请求总超时 8 秒、整轮最多
+    10 秒，超时或失败只影响对应脚本；手动检查与保活服务的 30 分钟周期检查不受错峰影响。
+  - 启动时预热脚本 bundle 缓存：seed 成功后清空缓存，在后台按 `@run-at` 顺序预热已启用脚本，
+    页面 document-start 注入时直接读取缓存；`setEnabled` 后缓存失效并重新预热，bundle 接口与
+    注入顺序不变。
+  - 同一 trace 内再次顶层导航时用 `StartupTrace.resetStep` 重置页面步骤并重排 15 秒兜底，旧文档
+    的终态不会让新页面提前完成。启动日志失败详情仍看 logcat，`[perf]` 行额外输出 Navigation/
+    Resource Timing 诊断。
 - 启动日志实时上传：`StartupTrace` 新增不可变 `Snapshot` / `Listener`，步骤新增、开始、完成、
-  失败、跳过、完成汇总以及完成后的后台版本检查更新会立即异步上报；上传与启动面板、加载耗时互不
-  阻塞。`App` 在进程启动时先建会话，`MainActivity` 的重载、Activity 重建与渲染进程重建分别使用
-  对应 reason；每个事件都是自包含的完整快照，包含 App 版本、设备型号/Android 版本、步骤状态/
-  耗时/详情与总耗时，不包含游戏 URL/角色 ID、账号、页面内容、Android ID 或 logcat。
+  失败、跳过、`resetStep` 重置、完成汇总，以及后台步骤（页面资源、脚本版本检查）的创建与结束会
+  立即异步上报；上传与启动面板、加载耗时互不阻塞。`App` 在进程启动时先建会话，`MainActivity`
+  的重载、Activity 重建与渲染进程重建分别使用对应 reason；每个事件都是自包含的完整快照，包含
+  App 版本、设备型号/Android 版本、步骤状态/耗时/详情与总耗时，不包含游戏 URL/角色 ID、账号、
+  页面内容、Android ID 或 logcat。`resetStep` 只在真实改变步骤状态时触发上报。
 - 新增 `com.lgz.mwishell.startuplog`（`StartupLogUploader`、`StartupLogJson`）：后台单线程、
   每会话只保留最新待发快照、瞬时错误最多 5 次指数退避（0.5/1/2/4 秒）、永久 4xx 不重试、禁用
   重定向、令牌只在请求头；无磁盘离线补传，失败不弹窗、不影响启动。
@@ -35,28 +54,42 @@ QA 验收：[ADDENDUM-1.5.0](docs/qa/ADDENDUM-1.5.0.md)（**PASS**，启动日�
 
 ### 验证
 
-- `tools/build.sh test` 通过：JUnit **145** 项（0 失败 / 1 项可选跳过；1.4.1 的 119 项 + 1.5.0
-  新增 26 项：`StartupTraceListener` 7、`StartupLogJson` 9、`StartupLogUploader` 10）+ Node
+- `tools/build.sh test` 通过（合并后当前工作区）：JUnit **157** 项（0 失败 / 1 项可选跳过；
+  1.4.1 的 119 项 + 主分支启动边界/并行版本检查 9 项 + 本分支上传测试 26 项 + 合并整合新增
+  `resetStep` 监听测试 3 项；`StartupTraceTest` 21、`StartupTraceListenerTest` 10、
+  `MetaUpdateCheckerTest` 16、`StartupLogJsonTest` 9、`StartupLogUploaderTest` 10）+ Node
   bootstrap **19** 项（17 通过 / 2 项可选跳过）+ server Python **39** 项（`server/tests`）。
-- `tools/build.sh debug` 生成 `dist/mwi-shell-1.5.0-debug.apk`（9,033,925 字节，SHA-256
-  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名）；未构建
-  release。模拟器原 1.4.1（release 签名）记录后卸载，安装 1.5.0 debug。
+- `tools/build.sh debug` 生成最终 `dist/mwi-shell-1.5.0-debug.apk`（10,079,021 字节，SHA-256
+  `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名；
+  versionCode 17 / versionName 1.5.0）；合并后以同签名 `adb install -r` 覆盖合并前 debug 包
+  成功并保留数据。未构建 release。
 
 ### 验收
 
-- 2026-12-29 在 `emulator-5554`（Android 15 / API 35）与远端 `lgz` 完成端到端验收（**PASS**）：
-  冷启动过程中轮询在 12:04:57 即看到进行中会话（`completed=false`），共观察到 14 次状态变化，
-  12:06:23 完成时 `seq=22`、`kind=complete`，16 个步骤与启动面板、logcat
-  `[startup] complete total=86.38 s steps=16` 一致。
-- 停止 `mwi-update.service` 后冷启动 `TotalTime=1902 ms`，5 秒时面板正常推进，无崩溃 / ANR；
-  恢复服务后 App 未重启，完成快照送达（15 步 / 83.28 s）。停机超过 5 次重试窗口的中间快照
-  不补传，后续快照携带完整状态。
-- 无头 Chrome 实测 `/logs/` 输入 viewToken 后可查看并自动刷新；`kill -9` 后约 2 秒 systemd
-  拉起（`NRestarts 0→1`），healthcheck 再次通过、会话数据保留；`enabled` 且 `Linger=yes`。
-  原 `update.json` / APK 哈希未变，405 / 403 契约回归通过；45 个证据文件、18 个远端文件、
-  git 跟踪文件与 journal 的令牌扫描均无命中。
-- 未重启远端主机验证真实开机自启（依据 `enabled` + `Linger=yes`）；未在真机或移动浏览器验证；
-  未单独动态触发 `reload` / `renderer_rebuild` reason（有单测覆盖）；明文 HTTP 为既有架构限制。
+- **合并后回归（最终构建，main 启动优化已合入；2026-12-29 13:46–13:50 CST）— PASS**：
+  13:47:26 冷启动（`LaunchState: COLD`，TotalTime 2609 ms）；13:47:27.020 首次看到进行中
+  会话（`completed=false`、`seq=2`）；共观察到 9 个未完成状态（`seq 2→15`）；13:47:34.231
+  首次完成，`seq=17`、`kind=complete`、`totalMs=7181`、16 步，此时 `page.resources` 与
+  `bg.version_check` 仍为后台 RUNNING，logcat
+  `[startup] complete total=7.18 s steps=16`。完成后同一会话继续补发 `seq=18`
+  （13:47:40.867 `bg.version_check=DONE`）与 `seq=19`（13:48:18.677 `page.resources=DONE`，
+  `totalMs` 仍为 7181，logcat late background 47.50 s），最终 `eventCount=19`、16 步全部
+  DONE；无 FATAL / ANR、crash buffer 0 字节。查看页 / API 401/200 与无头 Chrome 正常；
+  远端 healthcheck 通过；35 个证据文件、19 个远端文件、git 跟踪文件与 journal 的令牌扫描
+  均 0 命中。
+- **合并前完整验收（历史，使用合并前 debug 包 9,033,925 字节 / SHA-256
+  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`；2026-12-29
+  12:03–12:11 CST）— PASS**：12:04:56 冷启动，12:04:57 首次看到 `completed=false`，共 14 次
+  状态变化，12:06:23 完成时 `seq=22`、16 步、logcat
+  `[startup] complete total=86.38 s steps=16`；停止 `mwi-update.service` 后冷启动
+  `TotalTime=1902 ms`，恢复后完成快照送达（15 步 / 83.28 s），停机超过 5 次重试窗口的中间
+  快照不补传；无头 Chrome 查看页正常；`kill -9` 后约 2 秒 systemd 拉起（`NRestarts 0→1`），
+  healthcheck 通过、会话数据保留，`enabled` 且 `Linger=yes`；原 `update.json` / APK 哈希与
+  405 / 403 契约回归通过；45 个证据文件、18 个远端文件与 journal 的令牌扫描均无命中。该轮
+  使用合并前代码与 debug 包，以上停机、自动重启与更新通道完整回归未在合并后重测。
+- 合并后未重测远端停机 / 恢复、systemd `kill -9` 自动重启、`reload` / `renderer_rebuild`
+  reason 与主机重启；`reload` / `renderer_rebuild` 在两轮均未动态触发，仅由单测覆盖。未构建
+  release，未在真机或移动浏览器验证；明文 HTTP 为既有架构限制。
 
 ## [1.4.1] - 2026-12-28
 

@@ -194,6 +194,47 @@ public final class StartupTrace {
         dispatch(snapshot);
     }
 
+    /**
+     * Returns an existing step to PENDING and clears its timing/detail. Used when a
+     * second top-level navigation starts a fresh page round inside the same trace, so
+     * terminal states from the previous document cannot complete the new round.
+     *
+     * <p>Safe no-op for null/unknown ids, an already-reset step, and once the trace is
+     * completed; other steps and the trace total are unaffected. A real reset bumps the
+     * revision and notifies listeners outside the lock.</p>
+     */
+    public void resetStep(String id) {
+        if (id == null) {
+            return;
+        }
+        Snapshot snapshot = null;
+        synchronized (this) {
+            if (completed) {
+                return;
+            }
+            MutableStep step = steps.get(id);
+            if (step == null) {
+                return;
+            }
+            if (step.status == Status.PENDING
+                    && step.startedAtMs == 0L
+                    && step.endedAtMs == 0L
+                    && step.detail.isEmpty()) {
+                // Already in the reset state: no real change, so no revision bump.
+                return;
+            }
+            step.status = Status.PENDING;
+            step.startedAtMs = 0L;
+            step.endedAtMs = 0L;
+            step.detail = "";
+            revision++;
+            if (!listeners.isEmpty()) {
+                snapshot = snapshotLocked(clock.nowMs());
+            }
+        }
+        dispatch(snapshot);
+    }
+
     public void finishStep(String id, Status status, String detail) {
         if (id == null) {
             return;

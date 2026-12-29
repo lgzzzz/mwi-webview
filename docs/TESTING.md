@@ -48,6 +48,14 @@ source tools/android-env.sh
 # or: tools/build.sh test
 ```
 
+`app/src/test/java/com/lgz/mwishell/`:
+
+- `StartupTraceTest` (21 tests) – step definition/order, start/finish/skip, background-step handling,
+  current-step selection, completion freezing, immutable snapshots and concurrent updates.
+  The `resetStep` cases cover a terminal step returning to `PENDING` and restarting with
+  fresh timing/detail, while completed traces, null/unknown ids and other steps/total
+  remain untouched.
+
 `app/src/test/java/com/lgz/mwishell/engine/`:
 
 - `VersionComparatorTest` – numeric segments, trailing zeroes, leading `v`, pre-release
@@ -91,14 +99,15 @@ suites (the Android unit-test classpath has no `com.sun.net.httpserver`). It lis
 
 Startup trace and startup-log upload suites (added in 1.5.0, pure JVM):
 
-- `StartupTraceTest` – existing trace clock/status/order/terminal-state coverage (19 tests);
-  the listener refactor in 1.5.0 keeps their semantics and clock call counts unchanged.
-- `StartupTraceListenerTest` – real changes notify in order with increasing revisions;
+- `StartupTraceListenerTest` (10 tests) – real changes notify in order with increasing revisions;
   duplicate/no-op mutations do not notify; skip notifies only when it changes state or
   detail; listeners run outside the trace lock (a listener may call back into the trace)
   and one throwing listener does not affect the others; snapshots are immutable and
   detached; post-complete background updates still notify with a frozen total; removed
-  listeners stop receiving events.
+  listeners stop receiving events. The merged `resetStep` cases verify that a real reset
+  (including one during a second navigation) notifies outside the lock and can restart the
+  step without changing the trace total, while a pending empty step, an unknown/null id or
+  a completed trace is a silent no-op.
 - `startuplog/StartupLogJsonTest` – exact self-contained envelope, epoch and monotonic
   fields, completed trace with frozen total and background flag, JSON escaping and
   unpaired-surrogate replacement, code-point length limits, step field bounds, fallback
@@ -116,8 +125,10 @@ Startup trace and startup-log upload suites (added in 1.5.0, pure JVM):
   approach as `TestHttpServer`; no external network or real host).
 
 The JVM tests do **not** exercise `MainActivity` dialogs, `PackageManager` reads of a real
-APK, `FileProvider`, the unknown-sources settings intent or the system installer. Those
-paths were covered by Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
+APK, `FileProvider`, the unknown-sources settings intent, the system installer, the
+DOM-ready/interactive startup state machine or its 15 s timeout, `PagePerf`, or
+`GmBridge`'s bundle cache/prefetch. The 1.4.0 / 1.4.1 update paths were covered by
+Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
 ([ADDENDUM-1.4.0](qa/ADDENDUM-1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
 ([ADDENDUM-1.4.1](qa/ADDENDUM-1.4.1.md)). QA exercised the success path (remote manifest,
 download with SHA-256 / size verification, unknown-sources settings round trip, system
@@ -138,9 +149,12 @@ worktree), real devices or mobile browsers, or a dynamic `reload` / `renderer_re
 reason (those paths have unit coverage). Plain HTTP remains a known architectural limit.
 
 Gradle writes XML results under `app/build/test-results/testDebugUnitTest/`.
-The current totals are JUnit 145 tests (1 optional online-source test skipped), Node
-19 tests (2 optional skipped) and 39 Python server tests (run by `tools/build.sh test`
-when `python3` is available).
+The current totals after merging main are JUnit 157 tests (1.4.1's 119 + 9 startup-boundary /
+parallel-check additions + 26 startup-log upload tests + 3 merged `resetStep` listener tests;
+1 optional online-source test skipped; `StartupTraceTest` 21, `StartupTraceListenerTest` 10,
+`MetaUpdateCheckerTest` 16, `StartupLogJsonTest` 9, `StartupLogUploaderTest` 10), Node 19 tests
+(2 optional skipped) and 39 Python server tests (run by `tools/build.sh test` when `python3`
+is available).
 
 ### 1.2.0: bundled scripts + notify-only version check
 
@@ -158,7 +172,7 @@ when `python3` is available).
   - `require-map.txt` maps all 6 URLs to existing assets; grants/matches become JSON
     string arrays;
   - the seeder's Store interface has no GM-value methods (GM values cannot be touched).
-- `MetaUpdateCheckerTest` – fake metadata fetcher + fake store:
+- `MetaUpdateCheckerTest` (16 tests) – thread-safe fake metadata fetcher + fake store:
   - remote newer → `RefreshResult.availableUpdates` entry
     (`id/name/currentVersion/latestVersion`); `updated`/`installed` stay empty;
   - same or older remote → no update;
@@ -167,7 +181,17 @@ when `python3` is available).
   - fetch errors go into `errors`, old script code/version stay intact, a later success
     clears the row error; `lastCheckedAt` is recorded;
   - `checkUpdates=false` makes no request; missing installed rows are reported;
-  - a remote `@updateURL` is followed for the next check.
+  - a remote `@updateURL` is followed for the next check;
+  - the five-argument overload runs all six fetches concurrently on the supplied
+    executor (they meet at a `CyclicBarrier`; max concurrency is 6), and never fetches a
+    download URL;
+  - a whole-round deadline turns one blocked script into `检查超时` without losing the
+    other scripts' updates; all six rows are recorded once, in `ScriptCatalog.SOURCES`
+    order, on the calling thread, and the late worker cannot write after the deadline;
+  - completions arriving out of order still produce catalog-ordered errors,
+    `availableUpdates` and `recordCheck` calls; all store writes stay on the calling
+    thread; executor rejection is reported once per script; `checkUpdates=false` and
+    missing-row paths make no extra request or write.
 - `ScriptStoreMigrationGuardTest` – source-level guard that DB v2 only adds
   `bundle_hash` via `ALTER TABLE` (no `DROP TABLE`), and that `saveInstalled` never
   touches `script_values`.

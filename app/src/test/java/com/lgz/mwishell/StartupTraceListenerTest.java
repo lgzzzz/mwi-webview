@@ -3,6 +3,7 @@ package com.lgz.mwishell;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -10,6 +11,9 @@ import org.junit.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** Pure-JVM tests for the StartupTrace observer API. */
@@ -223,5 +227,125 @@ public class StartupTraceListenerTest {
         trace.startStep("a");
         trace.complete();
         assertEquals(1, events.size());
+    }
+
+    @Test
+    public void resetStepNotifiesRealChangeAndCanRestartWithoutChangingTotal() {
+        FakeClock clock = new FakeClock(1000);
+        StartupTrace trace = new StartupTrace(900, clock);
+        List<StartupTrace.Snapshot> events = new ArrayList<>();
+        trace.addListener(events::add);
+
+        trace.defineStep("a", "A", false);
+        trace.startStep("a");
+        clock.advance(30);
+        trace.finishStep("a", true, "old document");
+        long totalBefore = trace.getTotalMs();
+        assertEquals(130, totalBefore);
+        assertEquals(3, events.size());
+
+        trace.resetStep("a");
+
+        assertEquals(4, events.size());
+        StartupTrace.Snapshot reset = events.get(3);
+        assertEquals(4, reset.revision);
+        assertEquals(StartupTrace.Status.PENDING, reset.getStep("a").status);
+        assertEquals(0, reset.getStep("a").startedAtMs);
+        assertEquals(0, reset.getStep("a").endedAtMs);
+        assertEquals("", reset.getStep("a").detail);
+        assertEquals(totalBefore, reset.totalMs);
+        assertEquals(totalBefore, trace.getTotalMs());
+
+        // Resetting the already-reset step, null or unknown ids is not a real change.
+        trace.resetStep("a");
+        trace.resetStep(null);
+        trace.resetStep("unknown");
+        assertNull(trace.getStep("unknown"));
+        assertEquals(4, events.size());
+
+        clock.advance(10);
+        trace.startStep("a");
+        assertEquals(5, events.size());
+        assertEquals(1040, events.get(4).getStep("a").startedAtMs);
+        clock.advance(5);
+        trace.finishStep("a", true, "new document");
+        trace.complete();
+        assertEquals(7, events.size());
+        assertEquals(145, events.get(6).totalMs);
+
+        // Once the trace is completed a reset is a no-op and must not notify.
+        trace.resetStep("a");
+        assertEquals(7, events.size());
+        assertEquals(StartupTrace.Status.DONE, trace.getStep("a").status);
+        assertEquals("new document", trace.getStep("a").detail);
+        assertTrue(trace.isCompleted());
+    }
+
+    @Test
+    public void resetStepOnPendingEmptyStepIsNoOp() {
+        FakeClock clock = new FakeClock(1000);
+        StartupTrace trace = new StartupTrace(1000, clock);
+        List<StartupTrace.Snapshot> events = new ArrayList<>();
+        trace.addListener(events::add);
+
+        trace.defineStep("fresh", "Fresh", false);
+        assertEquals(1, events.size());
+
+        trace.resetStep("fresh");
+
+        assertEquals(1, events.size());
+        assertEquals(1, trace.getSnapshot().revision);
+        assertEquals(StartupTrace.Status.PENDING, trace.getStep("fresh").status);
+    }
+
+    @Test(timeout = 10000)
+    public void resetStepListenerRunsOutsideTheTraceLock() throws Exception {
+        FakeClock clock = new FakeClock(1000);
+        StartupTrace trace = new StartupTrace(1000, clock);
+        trace.defineStep("a", "A", false);
+        trace.startStep("a");
+        clock.advance(10);
+        trace.finishStep("a", true, "done");
+
+        CountDownLatch callbackEntered = new CountDownLatch(1);
+        CountDownLatch workerDone = new CountDownLatch(1);
+        AtomicBoolean timedOut = new AtomicBoolean();
+        trace.addListener(snapshot -> {
+            if (snapshot.revision == 4) {
+                callbackEntered.countDown();
+                try {
+                    if (!workerDone.await(2, TimeUnit.SECONDS)) {
+                        timedOut.set(true);
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    timedOut.set(true);
+                }
+            }
+        });
+
+        // The worker can only finish defineStep("b") if the reset listener is not
+        // holding the trace lock while it waits for the worker.
+        Thread worker = new Thread(() -> {
+            try {
+                if (callbackEntered.await(2, TimeUnit.SECONDS)) {
+                    trace.defineStep("b", "B", false);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                workerDone.countDown();
+            }
+        }, "startup-trace-reset-lock-test");
+        worker.setDaemon(true);
+        worker.start();
+
+        trace.resetStep("a");
+        worker.join(3000);
+
+        assertFalse(timedOut.get());
+        assertEquals(0, workerDone.getCount());
+        assertEquals(StartupTrace.Status.PENDING, trace.getStep("a").status);
+        assertEquals("B", trace.getStep("b").label);
     }
 }

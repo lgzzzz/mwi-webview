@@ -11,10 +11,11 @@
 到远程主机 `lgz`（见「启动日志」）。
 
 **当前源码版本：1.5.0（versionCode 17）**<br>
-**构建/发布状态：** 1.5.0 新增启动日志实时上传与 `lgz` 日志托管；远程 `update.json` 仍为
-1.4.1（versionCode 16），本次未发布 1.5.0，也未构建 release APK（工作树缺少 release 签名
-材料）。1.5.0 实际构建并验收的是调试包 `dist/mwi-shell-1.5.0-debug.apk`（9,033,925 字节，
-SHA-256 `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名，
+**构建/发布状态：** 1.5.0 新增启动日志实时上传与 `lgz` 日志托管，并合入主分支的启动加载与
+脚本检查耗时优化；远程 `update.json` 仍为 1.4.1（versionCode 16），本次未发布 1.5.0，也未
+构建 release APK（工作树缺少 release 签名材料）。1.5.0 实际构建并验收的是调试包
+`dist/mwi-shell-1.5.0-debug.apk`（10,079,021 字节，
+SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名，
 允许 WebView DevTools）；它与 release 签名不同，不能覆盖已安装的 1.4.1。
 
 **已发布版本：1.4.1（versionCode 16）**<br>
@@ -27,8 +28,9 @@ SHA-256 `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 
 和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；已发布版本升级
 请使用 1.4.1。
 **1.5.0 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
-「验证与开发」及 [ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)）：启动过程中日志实时到达，
-服务停机不阻塞启动，查看页与用户级 systemd 托管、`kill -9` 自动重启通过，原更新通道未变。
+「验证与开发」及 [ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)）：合并后最终构建冷启动约
+7.18 s 完成并继续补发后台步骤；服务停机、systemd 自动重启与原更新通道完整回归在合并前验收
+覆盖，未在合并后重测。
 1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力（版本号更高）。**1.4.1 与 1.4.0 的 QA
 验收结论均为 PASS**（2026-12-28，Android 15 / API 35 模拟器；详见「验证与开发」及
 [ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md)、[ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md)）：
@@ -70,21 +72,32 @@ SHA-256 `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 
 「启动日志」面板：顶部是实时总耗时和当前进行中的项，下面按顺序列出各处理项与耗时——应用初始化、
 界面初始化、创建 WebView、准备内置脚本、安装脚本注入、发起页面加载、页面脚本引导、各已启用脚本
 （按 `@run-at` 顺序，显示名称与版本）、页面 DOM 就绪、游戏页面加载。状态符号：○ 等待、▶ 进行中
-（加粗）、✓ 完成、– 跳过、✗ 失败。后台的脚本版本检查显示为灰显的“后台·不阻塞”，不计入总耗时，
-也不阻塞启动。页面加载完成后若仍有脚本未上报结果，最多再等 2 秒，超时的脚本标记为跳过。
+（加粗）、✓ 完成、– 跳过、✗ 失败。「游戏页面加载」（页面资源加载，`page.resources`）是后台步骤：
+`onPageStarted` 开始、`onPageFinished` 结束时补记实际耗时并写入 logcat，显示为灰显的“后台·不阻塞”，
+不计入总耗时，也不阻塞启动；面板若仍停在完成后的 2 秒保持期会刷新该行，trace 完成后晚到只补记日志/行。
+
+启动完成边界是 **DOM 就绪（bootstrap 的 `dom-ready` 事件，`onPageFinished` 兜底）+ 全部启用脚本完成**：
+DOM 就绪后若仍有脚本未上报结果，最多再等 2 秒，超时的脚本标记为跳过；若 15 秒内仍未进入可交互流程
+（例如 DOM 就绪事件和 `onPageFinished` 都未到达），兜底收尾并显示页面，未完成的页面/脚本步骤标记为
+跳过（`page.domready` 显示“等待超时，页面未就绪”），后台的 `page.resources` 仍留待晚到的
+`onPageFinished` 补记。真实的页面加载失败、HTTP/SSL 错误和渲染进程崩溃仍优先进入错误层。
+后台的脚本版本检查显示为灰显的“后台·不阻塞”，不计入总耗时；它现在推迟到页面可交互
+（启动日志完成前一刻）才启动，不再与首屏资源加载同时抢网络。
 
 全部处理项完成后，面板显示“启动完成 · 总耗时 …（点击收起）”，保持约 2 秒后自动收起，也可以点击
 面板任意处立即收起，露出游戏页面。启动失败时：页面加载失败、HTTP/SSL 错误或渲染进程崩溃会进入
 原有错误层（可重试），未完成的处理项标记为 ✗；内置脚本初始化失败时仍显示“重试 / 仍然进入游戏”
 入口，对应处理项标记为 ✗，启动总耗时包含你停在失败层的时间。面板行内只显示状态、名称与耗时，
-失败原因不在此处展开（`adb logcat -s MwiMain:I MWIEngine:I` 的 `[startup]` 日志里有详情；脚本错误
-仍可在脚本管理中查看）。
+失败原因不在此处展开（`adb logcat -s MwiMain:I MWIEngine:I` 的 `[startup]` 日志里有详情，
+`[perf]` 行输出页面 Navigation/Resource Timing 诊断；脚本错误仍可在脚本管理中查看）。
 
 ### 启动日志实时上传（1.5.0）
 
 - 每次冷启动、Activity 重建、手动重新载入或渲染进程重建都会开始一个启动会话；每个步骤新增、
-  开始、完成、失败、跳过、完成汇总，以及完成后的后台版本检查更新，都会在发生变化时立即异步
-  上传到 `lgz`，不等待启动结束，也不阻塞启动面板。
+  开始、完成、失败、跳过、重置（二次导航时重新开始页面步骤）、完成汇总，以及后台步骤
+  （页面资源 `page.resources`、脚本版本检查 `bg.version_check`）的创建与结束，都会在发生变化时
+  立即异步上传到 `lgz`，不等待启动结束，也不阻塞启动面板。后台版本检查在页面可交互、启动日志
+  收尾前启动，其结束更新可能晚于启动完成，仍会补发到同一会话。
 - 上传内容是与面板对应的结构化快照：步骤 id、名称、后台标记、状态、起止时间、耗时/详情、总耗时，
   以及 App 版本和设备厂商/型号/Android 版本。**不上传**游戏 URL/角色 ID、账号、页面内容、
   Android ID 或完整 logcat。
@@ -250,10 +263,12 @@ Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。
 ## 版本检查只提醒
 
 检查时机：启动/回到前台时检查，10 分钟节流；保活服务运行期间每 30 分钟一次；也可以手动点
-**更多 → 检查脚本更新**，或脚本管理里的 **检查版本** 按钮。
+**更多 → 检查脚本更新**，或脚本管理里的 **检查版本** 按钮。启动自动检查会错峰到页面可交互后
+启动（页面加载中不触发），回到前台时若页面正在加载也跳过，手动与周期检查不受影响。
 
-检查只向 6 个来源请求 metadata 并比较版本号，**不下载脚本正文或 `@require`，不写脚本，
-不自动升级**。如果远端有更新：
+检查只向 6 个来源请求 metadata 并比较版本号，6 个请求并行发出，单请求总超时 8 秒、整轮最多
+10 秒；超时或失败只把对应脚本记入失败，不影响其他脚本。检查**不下载脚本正文或 `@require`，
+不写脚本，不自动升级**。如果远端有更新：
 
 - 发系统通知（渠道 `mwi_updates`，ID 1002）：标题“发现脚本新版本”，正文列出有新版本的
   脚本；通知没有“重新载入”之类的 action，点击只打开应用，不会 reload 页面。
@@ -365,30 +380,47 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 `docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
 
 **1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
-API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)
-与本机证据 `docs/qa/evidence/startup-log-hosting/SUMMARY.md`（证据目录被 gitignore，仅本机保留）：
+API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)。
+本机证据分两轮（均被 gitignore、仅本机保留）：最终合并后回归在
+`docs/qa/evidence/startup-log-hosting-merge/SUMMARY.md`（35 个证据文件），合并前完整验收在
+`docs/qa/evidence/startup-log-hosting/SUMMARY.md`（45 个证据文件，历史）：
 
-- `tools/build.sh test` 通过：JUnit **145** 项（0 失败 / 1 项可选跳过；新增
-  `StartupTraceListener` 7 项、`StartupLogJson` 9 项、`StartupLogUploader` 10 项）+ Node
-  bootstrap **19** 项（17 通过 / 2 项可选跳过）+ server Python **39** 项。
-- 工作树无 release 签名材料，1.5.0 只构建并验收了 debug 包 `dist/mwi-shell-1.5.0-debug.apk`
-  （9,033,925 字节，SHA-256
-  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名）；
-  未构建 release，远程 `update.json` 仍为 1.4.1（versionCode 16），未发布 1.5.0。模拟器原装
-  1.4.1（release 签名）记录后卸载，安装 1.5.0 debug。
-- **实时上报**：12:04:56 冷启动，12:04:57 轮询已看到会话且 `completed=false`，加载过程中观察
-  到 14 次状态变化；12:06:23 完成时 `seq=22`、`kind=complete`，16 个步骤与启动面板及 logcat
-  `[startup] complete total=86.38 s steps=16` 一致。
-- **服务停机**：停止 `mwi-update.service` 后冷启动 `TotalTime=1902 ms`，5 秒时面板正常推进，
-  无 FATAL / ANR；恢复服务后 App 未重启，完成快照送达（15 步 / 83.28 s）。停机超过 5 次重试
-  窗口的中间快照不补传，最终快照携带完整状态。
-- **托管与回归**：`kill -9` 后约 2 秒 systemd 拉起（`NRestarts 0→1`），healthcheck 再次通过
-  且会话数据保留；`systemctl --user is-enabled` 为 enabled、`Linger=yes`。原
-  `/mwi/update.json`、APK 哈希与 405/403 契约未变。查看页经无头 Chrome 实测可输入 viewToken
-  并自动刷新；令牌扫描 45 个证据文件、18 个远端文件与 journal 均无命中。
-- 未覆盖：未重启远端主机验证真实开机自启（依据 enabled + `Linger=yes`）；未构建 release；
-  未在真机或移动浏览器验证；未单独动态触发 `reload` / `renderer_rebuild` reason（有单测覆盖）；
-  明文 HTTP 为既有架构限制。
+**合并后回归（最终构建，main 启动优化已合入）— PASS**
+
+- `tools/build.sh test` 通过：JUnit **157** 项（0 失败 / 1 项可选跳过；1.4.1 的 119 项 + 主分支
+  启动边界/并行版本检查 9 项 + 本分支上传测试 26 项 + 合并整合新增 `resetStep` 监听测试 3 项；
+  其中 `StartupTraceTest` 21、`StartupTraceListenerTest` 10、`MetaUpdateCheckerTest` 16、
+  `StartupLogJsonTest` 9、`StartupLogUploaderTest` 10）+ Node bootstrap **19** 项（17 通过 /
+  2 项可选跳过）+ server Python **39** 项。
+- 最终 `dist/mwi-shell-1.5.0-debug.apk` 为 **10,079,021 字节**，SHA-256
+  `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名；同签名
+  `adb install -r` 覆盖合并前 debug 包成功并保留数据。未构建 release，远程 `update.json` 仍为
+  1.4.1（versionCode 16），未发布 1.5.0。
+- **实时上报与完成边界**：13:47:26 冷启动（`LaunchState: COLD`，TotalTime 2609 ms）；
+  13:47:27.020 首次看到进行中会话 `completed=false`、`seq=2`；启动中观察到 9 个未完成状态
+  （`seq 2→15`）；13:47:34.231 首次完成，`seq=17`、`kind=complete`、`totalMs=7181`、16 步，
+  此时 `page.resources` 与 `bg.version_check` 仍为后台 RUNNING；logcat
+  `[startup] complete total=7.18 s steps=16`。完成后同一会话继续补发 `seq=18`
+  （13:47:40.867 `bg.version_check=DONE`）与 `seq=19`（13:48:18.677 `page.resources=DONE`，
+  `totalMs` 仍为 7181，logcat late background 47.50 s）；最终 `eventCount=19`、16 步全部
+  DONE；无 FATAL / ANR，crash buffer 0 字节。
+- **查看页、服务与令牌**：查看页 / API 401/200 正常，无头 Chrome 可加载并自动选中合并后会话；
+  远端 healthcheck 通过；35 个证据文件、19 个远端文件、git 跟踪文件与 journal 的令牌扫描均
+  无命中。
+- 合并后未重测：远端停机/恢复、systemd `kill -9` 自动重启、`reload` / `renderer_rebuild`
+  reason 与主机重启；`reload` / `renderer_rebuild` 在两轮均未动态验证，只有单测覆盖。未构建
+  release，未在真机或移动浏览器验证；明文 HTTP 为既有架构限制。
+
+**合并前完整验收（历史，使用合并前 debug 包 9,033,925 字节 / SHA-256
+`421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`）— PASS**
+
+- 合并前完整验收（2026-12-29 12:03–12:11 CST）覆盖：12:04:56 冷启动，12:04:57 首次看到
+  `completed=false`，共 14 次状态变化，12:06:23 完成时 `seq=22`、16 步、logcat
+  `[startup] complete total=86.38 s steps=16`；停止 `mwi-update.service` 后冷启动
+  `TotalTime=1902 ms`，恢复后完成快照送达（15 步 / 83.28 s）；查看页、`kill -9` 后约 2 秒
+  systemd 拉起（`NRestarts 0→1`，会话数据保留）、原 `update.json` / APK 哈希与 405/403
+  契约回归；45 个证据文件、18 个远端文件与 journal 令牌扫描 0 命中。该轮使用合并前代码与
+  debug 包，以上停机、自动重启与更新通道完整回归未在合并后重测。
 
 **1.4.1 的 QA 验收结论为 PASS**（应用内自更新端到端，Android 15 / API 35 模拟器，2026-12-28），
 详见 [docs/qa/ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md) 与本机证据
@@ -427,9 +459,11 @@ API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/AD
 
 **构建 / 自动测试与静态校验（1.4.1 历史产物）**：
 
-- `tools/build.sh test` 通过：JUnit **119** 项（`com.lgz.mwishell.update` 55 项；1 项可选在线源检查
-  跳过）+ Node bootstrap **19** 项（17 项通过，2 项可选跳过）。独立审查以 `--rerun-tasks` 复核结果
-  一致，未发现阻断 / 高 / 中问题。
+- `tools/build.sh test` 通过（当前工作区）：JUnit **157** 项（1.4.1 交付时 119 项 + 主分支启动
+  边界/并行版本检查 9 项 + 启动日志上传 26 项 + 合并整合 `resetStep` 监听测试 3 项；其中
+  `com.lgz.mwishell.update` 55 项；1 项可选在线源检查跳过）+ Node bootstrap **19** 项（17 项
+  通过，2 项可选跳过）+ server Python **39** 项。1.4.1 交付时（其中 JUnit 119 项）独立审查以
+  `--rerun-tasks` 复核结果一致，未发现阻断 / 高 / 中问题。
 - `tools/build.sh release` 通过，生成并签名 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）：`apksigner verify` 为 v2
   签名，证书 SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`；
@@ -472,12 +506,13 @@ G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全�
 WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
 
 ```sh
-tools/build.sh test   # JUnit 145 + Node bootstrap 19 + server Python 39（1 项 JUnit / 2 项 Node 可选跳过）
+tools/build.sh test   # JUnit 157 + Node bootstrap 19 + server Python 39（1 项 JUnit / 2 项 Node 可选跳过）
 ```
 
 1.3.0 历史未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
 后台版本检查若在启动完成后才结束，完成态面板不会刷新该行；慢网络下 `onPageFinished` 可迟至约 84 秒才触发，
-期间面板一直显示“游戏页面加载”（沿用既有加载完成边界）；页面错误层 / 渲染进程崩溃 / seed 失败路径为
+期间面板一直显示“游戏页面加载”（1.3.0 时的行为；1.5.0 已改为上文 DOM-ready 完成边界与 15 秒兜底）；
+页面错误层 / 渲染进程崩溃 / seed 失败路径为
 静态审查与既有单测覆盖，未在模拟器动态触发。其余限制沿用 [1.2.1 QA 报告](docs/qa/ADDENDUM-1.2.1.md)：
 **未登录真实游戏**，
 未登录首页没有 `.GamePage_*` DOM，`#mwitools-procurement-host` 不会挂载（character-scope），
@@ -506,7 +541,7 @@ tools/build.sh release   # 需恢复签名材料；1.5.0 release 本次未构建
 
 构建带启动日志上传的 APK 前，还需按「启动日志」一节的命令从 `lgz` 读取 `ingestToken`，写入仓库根
 `log.properties`（示例见 `log.properties.example`，权限建议 600，已被 `.gitignore` 忽略）。
-缺少该文件时仍可构建，但上传功能静默禁用；本次 1.5.0 验收所用的 debug 包已包含真实配置。
+缺少该文件时仍可构建，但上传功能静默禁用；本次 1.5.0 最终验收所用的 debug 包已包含真实配置。
 
 主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、长按 guard、
 顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
