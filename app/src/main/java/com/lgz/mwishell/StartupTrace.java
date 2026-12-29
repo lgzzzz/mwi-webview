@@ -127,6 +127,28 @@ public final class StartupTrace {
         step.detail = "";
     }
 
+    /**
+     * Returns an existing step to PENDING and clears its timing/detail. Used when a
+     * second top-level navigation starts a fresh page round inside the same trace, so
+     * terminal states from the previous document cannot complete the new round.
+     *
+     * <p>Safe no-op for null/unknown ids and once the trace is completed; other steps
+     * and the trace total are unaffected.</p>
+     */
+    public synchronized void resetStep(String id) {
+        if (id == null || completed) {
+            return;
+        }
+        MutableStep step = steps.get(id);
+        if (step == null) {
+            return;
+        }
+        step.status = Status.PENDING;
+        step.startedAtMs = 0L;
+        step.endedAtMs = 0L;
+        step.detail = "";
+    }
+
     public synchronized void finishStep(String id, Status status, String detail) {
         if (id == null) {
             return;

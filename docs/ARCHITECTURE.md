@@ -100,6 +100,28 @@ Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI �
 - **失败**：`seedBuiltins()` 返回是否六个都装好，错误摘要由 `getSeedError()` 提供；
   `hasInstalledScripts()` 看是否已有安装成功的脚本。runtime 用这两个接口显示初始化失败并
   提供“重试 / 仍然进入游戏”；不会改成联网下载。
+- **bundle 缓存与预热**：`GmBridge.getScriptBundle` 按 `scriptId` 缓存最终 JSON
+  （`ConcurrentHashMap`）；每次失效递增 generation（`AtomicLong`）并清空缓存，构建期间若 generation
+  已变化或 bridge 已关闭则跳过回写，避免旧值覆盖新状态；只缓存非 `"{}"` 的结果，`close()` 清缓存。
+  `warmScriptBundle(scriptId)` 不经 WebView/JS bridge，只读 SQLite 并填缓存。`UserscriptEngine`
+  在 `seedBuiltins()` 成功后清缓存并异步预热全部 enabled+installed 脚本：按 document-start →
+  document-body → document-end → document-idle 稳定排序（同组保持目录顺序），单线程 daemon
+  `mwi-bundle-prefetch` 逐个预热，每个脚本前检查 `closed`，异常只记日志；seed 失败/异常、`setEnabled`
+  （清缓存后重新预热）、`shutdown`/`close` 都会使缓存失效。`getScriptBundle` 的
+  `@JavascriptInterface` 签名、返回格式和 bootstrap 的 prepare→getScriptBundle→start→ok 顺序不变。
+- **版本检查（并行 + deadline）**：`UserscriptEngine.refresh(true)` 调用
+  `MetaUpdateChecker.check(checkUpdates, store, fetcher, executor, deadlineMs)`。每个已安装脚本的
+  fetch + parse + 版本比较 + follow update/download URL 计算各自作为 `FutureTask` 提交到共享的
+  6 线程 daemon `mwi-meta-fetch`（最多 6 路并行），整轮 deadline 10 秒，按 `ScriptCatalog.SOURCES`
+  顺序回收。worker 绝不访问 Store；所有 `recordCheck` 都在 refresh 线程按目录顺序写一次：成功写
+  follow update/download URL，失败或超时写错误并把两个 URL 传 `null` 以保留旧值；超时文案
+  `检查超时`，未完成任务 `cancel(true)` 后晚到结果被丢弃，不会晚写；`ready` 最后统计。原有
+  `check(boolean, Store, Fetcher)` 仍为直接执行器同步串行，保持旧测试语义。
+  HTTP 请求走独立的 `metaHttp`：从共享 `http` 以 `newBuilder()` 派生并使用独立 `Dispatcher`，
+  connect 4s / read 6s / write 4s / callTimeout 8s，保留重定向与 `retryOnConnectionFailure`；
+  共享 `http`（供 `GmBridge`/`GM_xmlhttpRequest` 使用）的超时不变。每个请求记录 host、耗时和
+  ok/失败原因（不打印完整 URL/query）。刷新仍由静态单线程 `REFRESH_EXECUTOR` 串行、回调仍经
+  `mainHandler` 回主线程，`App` 的合并、节流与通知去重语义不变。
 
 ## Engine 对外 API（`com.lgz.mwishell.engine`）
 
@@ -145,9 +167,12 @@ public final class UserscriptEngine {
 - `install()` 负责 `webView.addJavascriptInterface(bridge, "__mwiShellHost")`；
   runtime 不要重复注册。`install()` 必须在 WebView 首次 `loadUrl` 之前调用。
 - 构造函数在 `store.ensureCatalog(...)` 后同步 `seedBuiltins()`，所以在 `install()` /
-  `loadUrl` 前 `hasInstalledScripts()` 已反映 seed 结果；seed 成功无需等待网络。
+  `loadUrl` 前 `hasInstalledScripts()` 已反映 seed 结果；seed 成功无需等待网络。seed 成功后
+  清空 bundle 缓存并在后台预热 enabled+installed 脚本；`setEnabled` 后清缓存并重新预热。
 - `refresh(true)` 调用 `MetaUpdateChecker.check`：只取 6 个来源的 metadata（或脚本头）并比较
-  `@version`，比当前高就放进 `availableUpdates`；只记录检查时间/错误/后续 URL，**不下载
+  `@version`，比当前高就放进 `availableUpdates`；6 个请求在共享 worker 池并行，单请求受
+  `metaHttp` 的 callTimeout 8s 约束，整轮 deadline 10s，超时/失败的脚本只记入 `errors`，不影响其他
+  脚本；所有 `recordCheck` 在 refresh 线程按目录顺序执行。只记录检查时间/错误/后续 URL，**不下载
   `@downloadURL` 或 `@require`，不写脚本，也没有 save-install 入口**。`updated`、`installed`
   恒为空。`refresh(false)` 不联网，只返回 `ready` 计数（必要时报未安装错误）。
 - `refresh` 在后台线程执行、回调切回主线程；并发调用会合并到同一个进行中的 job；异常收进
@@ -199,6 +224,11 @@ public final class UserscriptEngine {
   从 `availableUpdates` 生成按 `id@latestVersion` 排序的签名，pref `update_notified_signature`
   去重：新签名且 `showUpdateNotification` 返回 true 才记下；同一个签名只提醒一次；没有更新且
   之前提醒过时清空 pref 并 `cancelUpdateNotification()`。`lastCheckStartedAt` 在检查完成时更新。
+  自动检查错峰：`maybeCheckUpdatesOnForeground()` 在 `FIRST_FETCH_LOADING`、`FIRST_FETCH_FAILED`
+  或 `PAGE_LOADING` 时直接跳过；冷启动自动检查由 `completeStartupTrace()` 在切到 `PAGE_READY` 之后、
+  `trace.complete()` 之前触发（保留本轮灰显的后台版本检查行）；回到前台时只有页面不处于
+  `PAGE_LOADING`/`FIRST_FETCH_*` 才按 10 分钟节流检查；手动检查与保活服务 30 分钟周期检查不受
+  错峰影响。
 - 脚本管理（`MainActivity`）：`availableUpdateVersions` 按脚本 id 记录远端最新版本，行里显示
   “发现新版本：当前 → 最新（仅提醒，不会自动更新）”；顶部状态用 `scripts_status_updates_found`
   （发现 N 个脚本有新版本（仅提醒，不会自动更新））、`scripts_status_up_to_date`
@@ -253,7 +283,8 @@ public final class UserscriptEngine {
   带外不拦截；展开状态的上滑/点空白/点页面/返回收起路径不变。`PulldownTriggerSheet`
   （`sheet_pulldown_trigger.xml`：预览带 / 滑块 / 恢复默认 / 完成）即时 apply/persist。
 - atTop 探针：运行时自有 `__mwiShellRuntime.setAtTop(boolean)` bridge（与 engine 的
-  `__mwiShellHost` 分离），`onPageFinished` 注入，每次 report 都上报；必须同时识别
+  `__mwiShellHost` 分离），在 `onPageCommitVisible` 与 `onPageFinished` 幂等注入（启动面板可能在
+  `onPageFinished` 之前收起），每次 report 都上报；必须同时识别
   window/document 滚动与内部 `overflow-y:auto|scroll` 滚动容器（游戏首页主滚动是内部 div，
   不是 window）。
 - 长按 guard（1.1.6）：`NoTextSelectionGuard.INJECTION_JS` 向**主 WebView** 注入 CSS
@@ -271,6 +302,52 @@ public final class UserscriptEngine {
 - 设计依据：`docs/designs/README.md`（下拉操作区）、`docs/designs/TOP-SAFE-AREA.md`（顶部安全区）；设计图
   为 v1；1.1.4 增加底部安全区与下拉触发区，1.1.5 固定暗色主题，1.1.6 长按 guard，1.2.x 内置脚本、
   版本只提醒、MWITools DPS 便签卡与归因；以本文件与 README 为准。
+
+## 页面生命周期与启动日志（1.4.x）
+
+`StartupTrace` 的步骤 ID 与顺序保持不变：`app.init`、`ui.init`、`webview.create`、
+`scripts.seed`、`scripts.install`、`page.load`、`page.inject`、各启用脚本（按 `@run-at` 稳定排序）、
+`page.domready`、`page.resources`；脚本版本检查另加后台步骤 `bg.version_check`。后台步骤
+（`page.resources`、`bg.version_check`）灰显“后台·不阻塞”，不计入当前项与总耗时。
+
+- **页面步骤**：`preparePageStartupSteps()` 定义页面步骤；`page.load` 在 `startPageLoadStep()` 开始；
+  `page.resources`（“游戏页面加载”，`background=true`）在 `onPageStarted` 开始、`onPageFinished`
+  结束并记录实际耗时。trace 已完成后晚到的 `onPageFinished` 仍可补记该后台步骤（logcat 带
+  `(late, background)`，面板仍处于 2 秒保持期时刷新该行），但不会关闭面板或清掉 2 秒保持。
+- **可交互完成边界**：bootstrap 的 `dom-ready` 事件（DOMContentLoaded；文档已就绪时立即触发）先完成
+  `page.domready`，再进入可交互流程。`onPageFinished` 兜底：trace 未完成且 `page.domready` 尚未终态时
+  把它标记完成并进入同一流程。可交互流程在 `PAGE_LOADING` 时置 `startupPanelHoldActive=true` 并切到
+  `PAGE_READY`，幂等安装 at-top 探针；等待本轮全部启用脚本步骤终态——全部终态立即
+  `completeStartupTrace()`，否则 2 秒 fallback 后收尾（未上报的脚本标记为跳过）。这取代了旧流程
+  “`onPageFinished` 才切 `PAGE_READY` / 等待脚本”。
+- **15 秒兜底**：`STARTUP_INTERACTIVE_TIMEOUT_MS = 15000` 在 `startPageLoadStep()` 调度、在
+  `handleStartupPageStarted()` 重置；`cancelStartupCompletionCallbacks()`、完成、错误层与 trace 重启
+  都会取消。超时且页面不处于 `PAGE_ERROR`/`FIRST_FETCH_*` 时记录日志、输出 `PagePerf` 并调用
+  `completeStartupTrace()`；不显示错误层，未完成的 `page.domready` 用
+  `startup_detail_page_timeout` 跳过、脚本沿用脚本超时文案，后台 `page.resources` 留待晚到的
+  `onPageFinished`。真实主 frame 错误 / HTTP / SSL / 渲染崩溃仍优先，错误层接管后不会被超时覆盖。
+- **二次导航**：同一 trace 内再次触发顶层 `onPageStarted`（`handleStartupPageStarted`）时，取消旧的
+  脚本等待与 fallback/超时/hide 回调，`resetStep` 重置 `page.inject`、全部脚本步骤、`page.domready`、
+  `page.resources`，清空 `scriptPrepareAtMs`/`scriptStartAtMs`/`scriptCompileMs`，重新开始
+  domready/resources 并重排 15 秒超时，避免上一文档的终态让新一轮提前完成；`page.inject` 的终态也会被
+  重置，等待新的 `pageBoot`。`PAGE_ERROR`/`FIRST_FETCH_FAILED` 之后的导航不会复活失败步骤。
+- **完成收尾**：`completeStartupTrace()` 取消 fallback、15 秒超时与 hide 回调，必要时先切
+  `PAGE_READY`；`finalizeLingeringStartupSteps()` 跳过后台 `page.resources`，把未完成的非后台步骤标
+  `SKIPPED`（`page.domready` 用页面超时文案、脚本用脚本超时文案）；然后在 `trace.complete()` 之前调用
+  `maybeCheckUpdatesOnForeground()`，因此本轮仍能看到灰显的后台版本检查行且检查在页面可交互后才开始。
+  `trace.complete()` 后面板保持约 2 秒自动收起，也可点击收起。
+- **页面回调**：`onPageCommitVisible` 记录相对页面开始的耗时，并幂等安装 at-top 探针和长按 guard；
+  `onPageFinished` 记录 `afterPageStart`、输出 `PagePerf`、再次幂等安装探针/guard；错误页
+  （`PAGE_ERROR`/`FIRST_FETCH_*`）不得完成后台资源步骤或覆盖错误层。
+- **`StartupTrace.resetStep(id)`**：未完成 trace 中把已有步骤恢复为 `PENDING`、起止时间清零、
+  `detail=""`，不影响其他步骤、定义顺序与总耗时；trace 已完成或 id 为空/不存在时安全 no-op。
+  用于二次导航以及脚本步骤重跑。
+- **性能诊断**：`PagePerf.log(webView, phase, tag)` 在 `dom-ready`、`onPageFinished` 和交互超时通过
+  `evaluateJavascript` 读取 Navigation Timing / Resource Timing，异步回主线程后以
+  `[perf] <phase> <json>` 写入 `MwiMain` logcat：`readyState`、`now`、`responseStart`/`responseEnd`/
+  `domInteractive`/`dcl`/`loadStart`/`loadEnd`/`transferSize`、资源数与最慢 5 个资源（URL 去掉 query
+  并截断，含 `startTime`/`duration`/`initiatorType`）。不可用、空 WebView 或异常时安全返回，不阻塞
+  主线程，不修改 bootstrap。
 
 ## 应用自更新（1.4.0）
 
@@ -404,8 +481,9 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
   **FAIL** 历史（`docs/qa/ADDENDUM-1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
   各自 `docs/qa/ADDENDUM-*.md`。报告必须包含实测证据和残余风险。
-- 自动测试：JUnit 119 项（原 64 项 + 应用更新 55 项；`tools/build.sh test`）+ Node bootstrap 19 项
-  （17 项通过，2 项可选跳过）。1.4.1 已通过 `tools/build.sh release` 产出并签名
+- 自动测试：JUnit 128 项（原 64 项 + 应用更新 55 项 + 启动边界/并行版本检查 9 项；
+  `tools/build.sh test`）+ Node bootstrap 19 项（17 项通过，2 项可选跳过；其中 `StartupTraceTest`
+  21 项、`MetaUpdateCheckerTest` 16 项）。1.4.1 已通过 `tools/build.sh release` 产出并签名
   `dist/mwi-shell-1.4.1.apk`（versionCode 16，7,419,622 B，SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`），1.4.0 产物保留未改动。
   1.4.0 / 1.4.1 已在 Android 15 / API 35 模拟器完成基线与应用内自更新端到端验收（见上）；未在

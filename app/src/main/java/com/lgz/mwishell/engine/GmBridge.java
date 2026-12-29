@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -71,6 +72,10 @@ final class GmBridge {
     private final LinkedHashMap<String, MenuCommand> menuCommands = new LinkedHashMap<>();
     private final ConcurrentHashMap<String, String> pageErrors = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ActiveCall> activeCalls = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> bundleCache = new ConcurrentHashMap<>();
+    private final Object bundleCacheLock = new Object();
+    /** Bumped on every invalidation so an in-flight build cannot write back a stale bundle. */
+    private final AtomicLong bundleCacheGeneration = new AtomicLong();
 
     private static final class ActiveCall {
         final Call call;
@@ -90,6 +95,7 @@ final class GmBridge {
 
     void close() {
         closed = true;
+        clearBundleCache();
         pageTraceListener = null;
         for (ActiveCall a : activeCalls.values()) {
             a.userAborted = true;
@@ -201,6 +207,48 @@ final class GmBridge {
         if (!known(scriptId)) {
             return "{}";
         }
+        String cached = bundleCache.get(scriptId);
+        if (cached != null) {
+            return cached;
+        }
+        long generation = bundleCacheGeneration.get();
+        String bundle = buildScriptBundle(scriptId);
+        if (!"{}".equals(bundle)) {
+            synchronized (bundleCacheLock) {
+                // Skip the write when the cache was invalidated (or the bridge closed)
+                // while this bundle was being built.
+                if (!closed && generation == bundleCacheGeneration.get()) {
+                    bundleCache.putIfAbsent(scriptId, bundle);
+                }
+            }
+        }
+        return bundle;
+    }
+
+    /**
+     * Drops all cached bundles. Called when stored scripts or enabled flags change and on
+     * close; bumping the generation keeps an in-flight build from writing a stale bundle
+     * back into the cache after the clear.
+     */
+    void clearBundleCache() {
+        synchronized (bundleCacheLock) {
+            bundleCacheGeneration.incrementAndGet();
+            bundleCache.clear();
+        }
+    }
+
+    /**
+     * Pre-populates the bundle cache for one script without going through the JavaScript
+     * bridge. Runs on the engine's prefetch thread and only reads SQLite / fills the cache.
+     */
+    void warmScriptBundle(String scriptId) {
+        if (closed || !known(scriptId)) {
+            return;
+        }
+        getScriptBundle(scriptId);
+    }
+
+    private String buildScriptBundle(String scriptId) {
         ScriptRow row;
         try {
             row = store.loadMeta(scriptId);

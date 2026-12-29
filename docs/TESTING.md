@@ -47,6 +47,14 @@ source tools/android-env.sh
 # or: tools/build.sh test
 ```
 
+`app/src/test/java/com/lgz/mwishell/`:
+
+- `StartupTraceTest` – step definition/order, start/finish/skip, background-step handling,
+  current-step selection, completion freezing, immutable snapshots and concurrent updates.
+  The `resetStep` cases cover a terminal step returning to `PENDING` and restarting with
+  fresh timing/detail, while completed traces, null/unknown ids and other steps/total
+  remain untouched.
+
 `app/src/test/java/com/lgz/mwishell/engine/`:
 
 - `VersionComparatorTest` – numeric segments, trailing zeroes, leading `v`, pre-release
@@ -89,8 +97,10 @@ suites (the Android unit-test classpath has no `com.sun.net.httpserver`). It lis
 `127.0.0.1:0`, so no external network is touched.
 
 The JVM tests do **not** exercise `MainActivity` dialogs, `PackageManager` reads of a real
-APK, `FileProvider`, the unknown-sources settings intent or the system installer. Those
-paths were covered by Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
+APK, `FileProvider`, the unknown-sources settings intent, the system installer, the
+DOM-ready/interactive startup state machine or its 15 s timeout, `PagePerf`, or
+`GmBridge`'s bundle cache/prefetch. The 1.4.0 / 1.4.1 update paths were covered by
+Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
 ([ADDENDUM-1.4.0](qa/ADDENDUM-1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
 ([ADDENDUM-1.4.1](qa/ADDENDUM-1.4.1.md)). QA exercised the success path (remote manifest,
 download with SHA-256 / size verification, unknown-sources settings round trip, system
@@ -101,8 +111,8 @@ process-reclamation recovery end-to-end, and did not test real devices, API 26�
 or other vendor ROMs.
 
 Gradle writes XML results under `app/build/test-results/testDebugUnitTest/`.
-The current totals are JUnit 119 tests (1 optional online-source test skipped) and Node
-19 tests (2 optional skipped).
+The current totals are JUnit 128 tests (including 9 startup-boundary / parallel-check
+additions; 1 optional online-source test skipped) and Node 19 tests (2 optional skipped).
 
 ### 1.2.0: bundled scripts + notify-only version check
 
@@ -120,7 +130,7 @@ The current totals are JUnit 119 tests (1 optional online-source test skipped) a
   - `require-map.txt` maps all 6 URLs to existing assets; grants/matches become JSON
     string arrays;
   - the seeder's Store interface has no GM-value methods (GM values cannot be touched).
-- `MetaUpdateCheckerTest` – fake metadata fetcher + fake store:
+- `MetaUpdateCheckerTest` – thread-safe fake metadata fetcher + fake store:
   - remote newer → `RefreshResult.availableUpdates` entry
     (`id/name/currentVersion/latestVersion`); `updated`/`installed` stay empty;
   - same or older remote → no update;
@@ -129,7 +139,17 @@ The current totals are JUnit 119 tests (1 optional online-source test skipped) a
   - fetch errors go into `errors`, old script code/version stay intact, a later success
     clears the row error; `lastCheckedAt` is recorded;
   - `checkUpdates=false` makes no request; missing installed rows are reported;
-  - a remote `@updateURL` is followed for the next check.
+  - a remote `@updateURL` is followed for the next check;
+  - the five-argument overload runs all six fetches concurrently on the supplied
+    executor (they meet at a `CyclicBarrier`; max concurrency is 6), and never fetches a
+    download URL;
+  - a whole-round deadline turns one blocked script into `检查超时` without losing the
+    other scripts' updates; all six rows are recorded once, in `ScriptCatalog.SOURCES`
+    order, on the calling thread, and the late worker cannot write after the deadline;
+  - completions arriving out of order still produce catalog-ordered errors,
+    `availableUpdates` and `recordCheck` calls; all store writes stay on the calling
+    thread; executor rejection is reported once per script; `checkUpdates=false` and
+    missing-row paths make no extra request or write.
 - `ScriptStoreMigrationGuardTest` – source-level guard that DB v2 only adds
   `bundle_hash` via `ALTER TABLE` (no `DROP TABLE`), and that `saveInstalled` never
   touches `script_values`.

@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -11,8 +12,17 @@ import org.junit.Test;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,9 +81,14 @@ public class MetaUpdateCheckerTest {
 
     static final class FakeStore implements MetaUpdateChecker.Store {
         final List<ScriptRow> rows;
-        final List<String> recordedIds = new ArrayList<>();
-        final Map<String, String> recordedErrors = new HashMap<>();
-        final Map<String, String> recordedUpdateUrls = new HashMap<>();
+        final List<String> recordedIds = Collections.synchronizedList(new ArrayList<String>());
+        final List<Thread> recordedThreads =
+                Collections.synchronizedList(new ArrayList<Thread>());
+        final Map<String, String> recordedErrors =
+                Collections.synchronizedMap(new HashMap<String, String>());
+        final Map<String, String> recordedUpdateUrls =
+                Collections.synchronizedMap(new HashMap<String, String>());
+        final Map<String, AtomicInteger> recordedCounts = new ConcurrentHashMap<>();
         int ready = 6;
         int saveInstalledCalls = 0; // must stay 0: the checker store cannot save scripts
 
@@ -99,6 +114,14 @@ public class MetaUpdateCheckerTest {
         public void recordCheck(String id, long at, String error, String updateUrl,
                                 String downloadUrl) {
             recordedIds.add(id);
+            recordedThreads.add(Thread.currentThread());
+            AtomicInteger count = recordedCounts.get(id);
+            if (count == null) {
+                AtomicInteger fresh = new AtomicInteger();
+                AtomicInteger raced = recordedCounts.putIfAbsent(id, fresh);
+                count = raced != null ? raced : fresh;
+            }
+            count.incrementAndGet();
             recordedErrors.put(id, error);
             ScriptRow r = byId(id);
             if (r != null) {
@@ -118,25 +141,114 @@ public class MetaUpdateCheckerTest {
         public int countReady() {
             return ready;
         }
+
+        List<String> recordedIdSnapshot() {
+            synchronized (recordedIds) {
+                return new ArrayList<>(recordedIds);
+            }
+        }
+
+        List<Thread> recordedThreadSnapshot() {
+            synchronized (recordedThreads) {
+                return new ArrayList<>(recordedThreads);
+            }
+        }
+
+        int countRecorded(String id) {
+            AtomicInteger count = recordedCounts.get(id);
+            return count == null ? 0 : count.get();
+        }
     }
 
     static final class FakeFetcher implements MetaUpdateChecker.Fetcher {
-        final Map<String, String> responses = new HashMap<>();
-        final Set<String> failUrls = new HashSet<>();
-        final List<String> calls = new ArrayList<>();
+        final Map<String, String> responses = new ConcurrentHashMap<>();
+        final Set<String> failUrls =
+                Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+        final List<String> calls = Collections.synchronizedList(new ArrayList<String>());
+        /** Optional per-URL artificial delay, to make completions arrive out of order. */
+        final Map<String, Long> delaysMs = new ConcurrentHashMap<>();
+        /** Optional per-URL gate; a gated fetch blocks (even across interrupts) until counted down. */
+        final Map<String, CountDownLatch> gates = new ConcurrentHashMap<>();
+        final AtomicInteger active = new AtomicInteger();
+        final AtomicInteger maxActive = new AtomicInteger();
+        /** When set, every fetch waits for all parties, proving the requests overlap. */
+        volatile CyclicBarrier barrier;
 
         @Override
         public String fetch(String url) throws IOException {
             calls.add(url);
-            if (failUrls.contains(url)) {
-                throw new IOException("boom for " + url);
+            int nowActive = active.incrementAndGet();
+            maxActive.accumulateAndGet(nowActive, Math::max);
+            try {
+                CyclicBarrier b = barrier;
+                if (b != null) {
+                    try {
+                        b.await(2, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted at barrier", e);
+                    } catch (Exception e) {
+                        throw new IOException("barrier broken for " + url + ": " + e, e);
+                    }
+                }
+                CountDownLatch gate = gates.get(url);
+                if (gate != null) {
+                    awaitUninterruptibly(gate);
+                }
+                Long delay = delaysMs.get(url);
+                if (delay != null && delay > 0L) {
+                    try {
+                        Thread.sleep(delay);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted during delay", e);
+                    }
+                }
+                if (failUrls.contains(url)) {
+                    throw new IOException("boom for " + url);
+                }
+                String text = responses.get(url);
+                if (text == null) {
+                    throw new IOException("unexpected URL: " + url);
+                }
+                return text;
+            } finally {
+                active.decrementAndGet();
             }
-            String text = responses.get(url);
-            if (text == null) {
-                throw new IOException("unexpected URL: " + url);
-            }
-            return text;
         }
+
+        List<String> callSnapshot() {
+            synchronized (calls) {
+                return new ArrayList<>(calls);
+            }
+        }
+
+        /** Deliberately ignores interrupts so a timed-out worker can still finish later. */
+        private static void awaitUninterruptibly(CountDownLatch latch) {
+            boolean interrupted = false;
+            try {
+                while (true) {
+                    try {
+                        latch.await();
+                        return;
+                    } catch (InterruptedException e) {
+                        interrupted = true;
+                    }
+                }
+            } finally {
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+    }
+
+    private static ExecutorService newPool(int threads) {
+        return Executors.newFixedThreadPool(threads, r -> {
+            Thread t = new Thread(r, "meta-check-test-worker");
+            t.setDaemon(true);
+            return t;
+        });
     }
 
     private static FakeFetcher sameVersionFetcher() {
@@ -332,5 +444,212 @@ public class MetaUpdateCheckerTest {
         assertFalse(r.toString().contains("installed="));
         assertTrue(new AvailableUpdate("x", "X", "1.0", "1.1").toString()
                 .contains("latestVersion='1.1'"));
+    }
+
+    // ------------------------------------------------------------------
+    // Parallel / deadline behaviour of the five-argument check
+    // ------------------------------------------------------------------
+
+    @Test(timeout = 10_000L)
+    public void sixFetchesRunConcurrentlyOnTheProvidedExecutor() throws Exception {
+        FakeStore store = new FakeStore(builtinRows());
+        FakeFetcher fetcher = sameVersionFetcher();
+        // All six fetches must be inside fetch() at the same time or the barrier breaks.
+        fetcher.barrier = new CyclicBarrier(6);
+        ExecutorService pool = newPool(6);
+        try {
+            RefreshResult result = MetaUpdateChecker.check(true, store, fetcher, pool, 10_000L);
+
+            assertTrue("unexpected errors: " + result.errors, result.errors.isEmpty());
+            assertEquals(6, result.ready);
+            assertEquals("all six fetches must overlap", 6, fetcher.maxActive.get());
+            assertEquals(6, fetcher.callSnapshot().size());
+            for (String url : fetcher.callSnapshot()) {
+                assertTrue(url, url.contains("/meta/"));
+                assertFalse("download endpoint fetched: " + url, url.contains("/download/"));
+            }
+            assertTrue(result.availableUpdates.isEmpty());
+            assertTrue("updated must stay empty in 1.2.0", result.updated.isEmpty());
+            assertTrue("installed must stay empty in 1.2.0", result.installed.isEmpty());
+            assertEquals(ScriptCatalog.ids(), store.recordedIdSnapshot());
+            for (Thread t : store.recordedThreadSnapshot()) {
+                assertSame("recordCheck must run on the calling thread", Thread.currentThread(), t);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    public void deadlineTimesOutSlowScriptWithoutLosingOtherResultsOrWritingLate() throws Exception {
+        FakeStore store = new FakeStore(builtinRows());
+        FakeFetcher fetcher = sameVersionFetcher();
+        fetcher.responses.put(updateUrl("sunny"), meta("Sunny's MWI 增强", "2.1.0"));
+        CountDownLatch gate = new CountDownLatch(1);
+        // The slow script is first in catalog order, so waiting for it must be bounded by
+        // the whole-check deadline and must not discard the results of the others.
+        fetcher.gates.put(updateUrl("edible"), gate);
+        ExecutorService pool = newPool(6);
+        try {
+            long begin = System.nanoTime();
+            RefreshResult result = MetaUpdateChecker.check(true, store, fetcher, pool, 300L);
+            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin);
+            assertTrue("check must return around the deadline, took " + elapsedMs + " ms",
+                    elapsedMs < 3000L);
+
+            assertEquals(1, result.errors.size());
+            assertTrue(result.errors.get(0),
+                    result.errors.get(0).startsWith("[银河奶牛]食用工具: "));
+            assertTrue(result.errors.get(0), result.errors.get(0).contains("超时"));
+            assertEquals(1, result.availableUpdates.size());
+            assertEquals("sunny", result.availableUpdates.get(0).id);
+            assertEquals("2.1.0", result.availableUpdates.get(0).latestVersion);
+            assertEquals(6, result.ready);
+
+            assertEquals("all scripts recorded in catalog order",
+                    ScriptCatalog.ids(), store.recordedIdSnapshot());
+            assertEquals(1, store.countRecorded("edible"));
+            assertEquals(1, store.countRecorded("sunny"));
+            assertNotNull("timed-out script records an error", store.recordedErrors.get("edible"));
+            assertTrue(store.recordedErrors.get("edible").contains("超时"));
+            assertNull("successful script clears the error", store.recordedErrors.get("sunny"));
+            for (Thread t : store.recordedThreadSnapshot()) {
+                assertSame("recordCheck must run on the calling thread", Thread.currentThread(), t);
+            }
+
+            // Let the timed-out worker finish late (it ignores interrupts); it must not
+            // cause a second recordCheck or any late store write.
+            gate.countDown();
+            Thread.sleep(250L);
+            assertEquals(6, store.recordedIdSnapshot().size());
+            assertEquals(1, store.countRecorded("edible"));
+            assertEquals(1, result.errors.size());
+        } finally {
+            gate.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    public void outOfOrderCompletionsStillReportAndWriteInCatalogOrder() throws Exception {
+        FakeStore store = new FakeStore(builtinRows());
+        FakeFetcher fetcher = sameVersionFetcher();
+        fetcher.responses.put(updateUrl("mwitools"), meta("MWITools", "26.5.0"));
+        fetcher.responses.put(updateUrl("sunny"), meta("Sunny's MWI 增强", "2.1.0"));
+        fetcher.failUrls.add(updateUrl("edible"));
+        fetcher.failUrls.add(updateUrl("ranged"));
+        // Completion order: ranged, edible, sunny, mwitools, labyrinth, combat-bridge.
+        fetcher.delaysMs.put(updateUrl("ranged"), 60L);
+        fetcher.delaysMs.put(updateUrl("edible"), 100L);
+        fetcher.delaysMs.put(updateUrl("sunny"), 110L);
+        fetcher.delaysMs.put(updateUrl("mwitools"), 120L);
+        fetcher.delaysMs.put(updateUrl("labyrinth"), 150L);
+        fetcher.delaysMs.put(updateUrl("combat-bridge"), 200L);
+        ExecutorService pool = newPool(6);
+        try {
+            RefreshResult result = MetaUpdateChecker.check(true, store, fetcher, pool, 10_000L);
+
+            assertEquals("writes follow catalog order, not completion order",
+                    ScriptCatalog.ids(), store.recordedIdSnapshot());
+            assertEquals(2, result.errors.size());
+            assertTrue(result.errors.get(0),
+                    result.errors.get(0).startsWith("[银河奶牛]食用工具: "));
+            assertTrue(result.errors.get(1),
+                    result.errors.get(1).startsWith("Ranged Way Idle: "));
+            assertEquals(2, result.availableUpdates.size());
+            assertEquals("mwitools", result.availableUpdates.get(0).id);
+            assertEquals("sunny", result.availableUpdates.get(1).id);
+            assertNotNull(store.recordedErrors.get("edible"));
+            assertNotNull(store.recordedErrors.get("ranged"));
+            assertNull(store.recordedErrors.get("mwitools"));
+            assertNull(store.recordedErrors.get("labyrinth"));
+            assertEquals(1, store.countRecorded("edible"));
+            assertEquals(1, store.countRecorded("ranged"));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    public void allRecordCheckCallsStayOnTheCallingThread() throws Exception {
+        FakeStore store = new FakeStore(builtinRows());
+        FakeFetcher fetcher = sameVersionFetcher();
+        ExecutorService pool = newPool(4);
+        try {
+            RefreshResult result = MetaUpdateChecker.check(true, store, fetcher, pool, 10_000L);
+            assertTrue(result.errors.isEmpty());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(ScriptCatalog.ids(), store.recordedIdSnapshot());
+        List<Thread> threads = store.recordedThreadSnapshot();
+        assertEquals(6, threads.size());
+        for (Thread t : threads) {
+            assertSame("recordCheck must run on the calling thread", Thread.currentThread(), t);
+        }
+    }
+
+    @Test
+    public void rejectedTasksAreReportedAndRecordedOncePerScript() {
+        FakeStore store = new FakeStore(builtinRows());
+        FakeFetcher fetcher = sameVersionFetcher();
+        Executor rejecting = command -> {
+            throw new RejectedExecutionException("executor is shut down");
+        };
+
+        RefreshResult result = MetaUpdateChecker.check(true, store, fetcher, rejecting, 1_000L);
+
+        assertEquals(0, fetcher.callSnapshot().size());
+        assertEquals(6, result.errors.size());
+        assertEquals(6, result.ready);
+        assertEquals(ScriptCatalog.ids(), store.recordedIdSnapshot());
+        for (String error : result.errors) {
+            assertTrue(error, error.contains("executor is shut down"));
+        }
+        for (ScriptCatalog.Source src : ScriptCatalog.SOURCES) {
+            assertEquals(1, store.countRecorded(src.id));
+            assertNotNull(store.recordedErrors.get(src.id));
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    public void checkUpdatesFalseWithExecutorMakesNoRequestAndNoWrite() throws Exception {
+        FakeStore store = new FakeStore(builtinRows());
+        FakeFetcher fetcher = sameVersionFetcher();
+        ExecutorService pool = newPool(4);
+        try {
+            RefreshResult result = MetaUpdateChecker.check(false, store, fetcher, pool, 10_000L);
+
+            assertEquals(0, fetcher.callSnapshot().size());
+            assertTrue(store.recordedIdSnapshot().isEmpty());
+            assertTrue(result.errors.isEmpty());
+            assertTrue(result.availableUpdates.isEmpty());
+            assertEquals(6, result.ready);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test(timeout = 10_000L)
+    public void missingScriptIsNotFetchedOrRecordedWhenParallel() throws Exception {
+        List<ScriptRow> rows = builtinRows();
+        rows.removeIf(r -> r.id.equals("sunny"));
+        FakeStore store = new FakeStore(rows);
+        FakeFetcher fetcher = sameVersionFetcher();
+        ExecutorService pool = newPool(6);
+        try {
+            RefreshResult result = MetaUpdateChecker.check(true, store, fetcher, pool, 10_000L);
+
+            assertEquals(5, fetcher.callSnapshot().size());
+            assertTrue(result.errors.size() == 1);
+            assertTrue(result.errors.get(0),
+                    result.errors.get(0).startsWith("Sunny's MWI 增强: 尚未安装内置脚本"));
+            assertEquals(Arrays.asList("edible", "labyrinth", "combat-bridge", "mwitools",
+                    "ranged"), store.recordedIdSnapshot());
+            assertNull("missing script must not be recorded", store.recordedErrors.get("sunny"));
+            assertEquals(6, result.ready);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

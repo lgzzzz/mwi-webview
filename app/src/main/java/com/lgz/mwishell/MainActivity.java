@@ -144,8 +144,14 @@ public final class MainActivity extends AppCompatActivity
     private static final long RENDERER_REBUILD_DELAY_MS = 800L;
     /** Startup log panel ticker interval while a startup trace is in progress. */
     private static final long STARTUP_TICK_MS = 100L;
-    /** After onPageFinished, how long to wait for unfinished script steps. */
+    /** After DOM ready (or the onPageFinished fallback), how long to wait for scripts. */
     private static final long STARTUP_SCRIPT_WAIT_FALLBACK_MS = 2000L;
+    /**
+     * Hard cap for the visible startup panel: if the page has not reached a usable
+     * interactive state (DOM ready + scripts, or the onPageFinished fallback) within this
+     * time, finish the startup round and show the page instead of waiting for load.
+     */
+    private static final long STARTUP_INTERACTIVE_TIMEOUT_MS = 15000L;
     /** How long the completed startup summary stays visible before auto-hiding. */
     private static final long STARTUP_PANEL_HOLD_MS = 2000L;
     private static final int STARTUP_DETAIL_MAX_LEN = 160;
@@ -357,6 +363,8 @@ public final class MainActivity extends AppCompatActivity
     private boolean startupCompletionShown;
     private boolean startupPanelHoldActive;
     private String lastStartupListSignature = "";
+    /** elapsedRealtime() of the latest top-level onPageStarted (0 before it arrives). */
+    private long pageStartedAtMs;
 
     private final Runnable rebuildRunnable = new Runnable() {
         @Override
@@ -402,6 +410,34 @@ public final class MainActivity extends AppCompatActivity
             }
             logStartup("script wait fallback (" + STARTUP_SCRIPT_WAIT_FALLBACK_MS
                     + " ms), completing trace");
+            completeStartupTrace();
+        }
+    };
+
+    /**
+     * Safety net: never keep the startup panel pinned to the page for the full load
+     * event wait. Finishes the round as-is (unfinished page/script steps become SKIPPED),
+     * leaves the background page.resources step to a late onPageFinished, and shows the
+     * page. It never shows the error layer; real page errors cancel this callback.
+     */
+    private final Runnable startupInteractiveTimeoutRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!isAlive()) {
+                return;
+            }
+            StartupTrace trace = startupTrace;
+            if (trace == null || trace.isCompleted()) {
+                return;
+            }
+            if (uiMode == UiMode.PAGE_ERROR || uiMode == UiMode.FIRST_FETCH_FAILED
+                    || uiMode == UiMode.FIRST_FETCH_LOADING) {
+                return;
+            }
+            logStartup("interactive timeout (" + STARTUP_INTERACTIVE_TIMEOUT_MS
+                    + " ms) afterPageStart="
+                    + formatPageElapsed(elapsedSincePageStartMs()));
+            PagePerf.log(webView, "timeout", TAG);
             completeStartupTrace();
         }
     };
@@ -1249,6 +1285,19 @@ public final class MainActivity extends AppCompatActivity
         return String.format(Locale.ROOT, "%.2f s", ms / 1000.0);
     }
 
+    /** Time since the latest main-frame onPageStarted, or -1 when page loading hasn't started. */
+    private long elapsedSincePageStartMs() {
+        long started = pageStartedAtMs;
+        if (started <= 0L) {
+            return -1L;
+        }
+        return Math.max(0L, SystemClock.elapsedRealtime() - started);
+    }
+
+    private static String formatPageElapsed(long ms) {
+        return ms < 0L ? "n/a" : formatDuration(ms);
+    }
+
     private static String truncateDetail(String detail) {
         if (detail == null) {
             return "";
@@ -1341,7 +1390,19 @@ public final class MainActivity extends AppCompatActivity
     private void cancelStartupCompletionCallbacks() {
         startupAwaitingScripts = false;
         startupHandler.removeCallbacks(startupFallbackRunnable);
+        startupHandler.removeCallbacks(startupInteractiveTimeoutRunnable);
         startupHandler.removeCallbacks(startupHideRunnable);
+    }
+
+    /** (Re)starts the page-level interactive cap for the current startup round. */
+    private void scheduleStartupInteractiveTimeout() {
+        startupHandler.removeCallbacks(startupInteractiveTimeoutRunnable);
+        StartupTrace trace = startupTrace;
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        startupHandler.postDelayed(startupInteractiveTimeoutRunnable,
+                STARTUP_INTERACTIVE_TIMEOUT_MS);
     }
 
     private void startStartupTickerIfNeeded() {
@@ -1442,8 +1503,10 @@ public final class MainActivity extends AppCompatActivity
         defineScriptSteps(trace);
         defineStartupStep(trace, "page.domready",
                 getString(R.string.startup_step_domready), false);
+        // Background from the start: onPageFinished finishes it whenever the page's
+        // load event completes, but it never blocks startup completion or the panel.
         defineStartupStep(trace, "page.resources",
-                getString(R.string.startup_step_resources), false);
+                getString(R.string.startup_step_resources), true);
     }
 
     private void startPageLoadStep() {
@@ -1455,9 +1518,12 @@ public final class MainActivity extends AppCompatActivity
         if (trace.isCompleted()) {
             return;
         }
+        // A new load starts now; onPageStarted will pin the real page start time.
+        pageStartedAtMs = 0L;
         trace.startStep("page.load");
         logStartup("start page.load");
         refreshStartupUi();
+        scheduleStartupInteractiveTimeout();
     }
 
     private List<ScriptRecord> loadScriptRecords() {
@@ -1570,58 +1636,125 @@ public final class MainActivity extends AppCompatActivity
         if (uiMode == UiMode.PAGE_ERROR || uiMode == UiMode.FIRST_FETCH_FAILED) {
             return;
         }
-        if (startupAwaitingScripts) {
-            // A new navigation began before the previous page round completed;
-            // drop the pending completion timeout.
-            startupAwaitingScripts = false;
-            startupHandler.removeCallbacks(startupFallbackRunnable);
-        }
         StartupTrace.Step loadStep = trace.getStep("page.load");
         if (loadStep != null && !isTerminal(loadStep.status)) {
             trace.finishStep("page.load", StartupTrace.Status.DONE, null);
             logStartup("done page.load elapsed="
                     + formatDuration(trace.getElapsedMs("page.load")));
         }
+        // A new top-level navigation starts a fresh page round inside the same trace.
+        // Drop the old script wait/timeout, and reset the per-document step states so a
+        // terminal state from the previous document cannot complete the new round.
+        cancelStartupCompletionCallbacks();
         if (trace.getStep("page.domready") == null) {
             trace.defineStep("page.domready",
                     getString(R.string.startup_step_domready), false);
         }
         if (trace.getStep("page.resources") == null) {
             trace.defineStep("page.resources",
-                    getString(R.string.startup_step_resources), false);
+                    getString(R.string.startup_step_resources), true);
         }
+        trace.resetStep("page.inject");
+        for (String id : traceScriptStepIds) {
+            trace.resetStep(id);
+        }
+        scriptPrepareAtMs.clear();
+        scriptStartAtMs.clear();
+        scriptCompileMs.clear();
+        trace.resetStep("page.domready");
+        trace.resetStep("page.resources");
         trace.startStep("page.domready");
         trace.startStep("page.resources");
         logStartup("start page.domready + page.resources");
+        scheduleStartupInteractiveTimeout();
         refreshStartupUi();
         startStartupTickerIfNeeded();
     }
 
     private void handleStartupPageFinished(String url) {
         StartupTrace trace = startupTrace;
-        if (trace == null || trace.isCompleted()) {
-            // Defensive: never leave PAGE_READY pinned to the overlay.
-            startupPanelHoldActive = false;
-            if (uiMode == UiMode.PAGE_READY && loadingOverlay != null) {
-                loadingOverlay.setVisibility(View.GONE);
-            }
+        if (trace == null) {
             return;
         }
+        boolean pageFailed = uiMode == UiMode.PAGE_ERROR
+                || uiMode == UiMode.FIRST_FETCH_FAILED
+                || uiMode == UiMode.FIRST_FETCH_LOADING;
         StartupTrace.Step resources = trace.getStep("page.resources");
-        if (resources != null && !isTerminal(resources.status)) {
+        if (!pageFailed && resources != null && !isTerminal(resources.status)) {
             trace.finishStep("page.resources", StartupTrace.Status.DONE,
                     getString(R.string.startup_detail_page_loaded));
             logStartup("done page.resources elapsed="
-                    + formatDuration(trace.getElapsedMs("page.resources")));
+                    + formatDuration(trace.getElapsedMs("page.resources"))
+                    + (trace.isCompleted() ? " (late, background)" : ""));
+            // The panel may still be inside its 2 s completion hold; let it show the
+            // background row finished. Never hide the overlay or clear the hold here.
+            if (uiMode == UiMode.PAGE_READY && startupPanelHoldActive
+                    && loadingOverlay != null
+                    && loadingOverlay.getVisibility() == View.VISIBLE) {
+                refreshStartupUi();
+            }
+        }
+        if (trace.isCompleted()) {
+            // A late onPageFinished only finishes the background resource step above.
+            // It must not shorten the completion hold or hide the overlay itself.
+            return;
+        }
+        if (pageFailed) {
+            // The error layer owns the trace state; onReceivedError/HTTP/SSL/crash
+            // already failed the non-background steps and cancelled the timers.
+            return;
+        }
+        // Fallback when the bootstrap's dom-ready marker was never received: a
+        // completed load implies DOM parsing finished, so use onPageFinished as the
+        // interactive boundary and keep the 2 s script wait contract.
+        if (trace.getStep("page.domready") == null) {
+            trace.defineStep("page.domready",
+                    getString(R.string.startup_step_domready), false);
+        }
+        StartupTrace.Step dom = trace.getStep("page.domready");
+        if (dom != null && !isTerminal(dom.status)) {
+            trace.finishStep("page.domready", StartupTrace.Status.DONE,
+                    getString(R.string.startup_detail_page_loaded));
+            logStartup("done page.domready (onPageFinished fallback) elapsed="
+                    + formatDuration(trace.getElapsedMs("page.domready")));
+        }
+        beginStartupInteractive(trace);
+    }
+
+    /**
+     * The game page is usable once the document is parsed and all userscript steps of
+     * this round reported (or the 2 s fallback expires). This replaces onPageFinished
+     * as the startup completion boundary; onPageFinished only finishes the background
+     * page.resources step afterwards.
+     */
+    private void beginStartupInteractive(StartupTrace trace) {
+        if (trace == null || trace.isCompleted()) {
+            return;
+        }
+        if (uiMode == UiMode.PAGE_ERROR || uiMode == UiMode.FIRST_FETCH_FAILED
+                || uiMode == UiMode.FIRST_FETCH_LOADING) {
+            return;
+        }
+        if (startupAwaitingScripts) {
+            maybeCompleteStartup();
+            return;
+        }
+        if (uiMode == UiMode.PAGE_LOADING) {
+            startupPanelHoldActive = true;
+            setUiMode(UiMode.PAGE_READY);
+        }
+        WebView view = webView;
+        if (view != null) {
+            installAtTopProbe(view);
         }
         startupAwaitingScripts = true;
-        startupHandler.removeCallbacks(startupFallbackRunnable);
         if (areAllScriptStepsTerminal(trace)) {
             completeStartupTrace();
             return;
         }
-        logStartup("onPageFinished: waiting for script steps (fallback "
+        logStartup("interactive: waiting for script steps (fallback "
                 + STARTUP_SCRIPT_WAIT_FALLBACK_MS + " ms)");
+        startupHandler.removeCallbacks(startupFallbackRunnable);
         startupHandler.postDelayed(startupFallbackRunnable,
                 STARTUP_SCRIPT_WAIT_FALLBACK_MS);
         refreshStartupUi();
@@ -1658,7 +1791,20 @@ public final class MainActivity extends AppCompatActivity
         }
         startupAwaitingScripts = false;
         startupHandler.removeCallbacks(startupFallbackRunnable);
+        startupHandler.removeCallbacks(startupInteractiveTimeoutRunnable);
+        startupHandler.removeCallbacks(startupHideRunnable);
+        if (uiMode == UiMode.PAGE_LOADING) {
+            // dismissStartupOverlay() only hides the overlay in PAGE_READY; switch
+            // before trace.complete() so the 2 s hold / tap-to-dismiss can run.
+            startupPanelHoldActive = true;
+            setUiMode(UiMode.PAGE_READY);
+        }
         finalizeLingeringStartupSteps(trace);
+        // Keep the gray "后台·不阻塞" version-check row in this round, but start it
+        // only after the page is interactive (PAGE_READY above) so its network traffic
+        // no longer competes with the first screen. It stays background and never
+        // extends the trace total.
+        maybeCheckUpdatesOnForeground();
         trace.complete();
         stopStartupTicker();
         startupCompletionShown = true;
@@ -1666,15 +1812,15 @@ public final class MainActivity extends AppCompatActivity
         logStartup("complete total=" + formatDuration(trace.getTotalMs())
                 + " steps=" + trace.getSteps().size());
         refreshStartupUi();
-        startupHandler.removeCallbacks(startupHideRunnable);
         startupHandler.postDelayed(startupHideRunnable, STARTUP_PANEL_HOLD_MS);
     }
 
     private void finalizeLingeringStartupSteps(StartupTrace trace) {
         StartupTrace.Step loadStep = trace.getStep("page.load");
         if (loadStep != null && !isTerminal(loadStep.status)) {
-            trace.finishStep("page.load", StartupTrace.Status.DONE, null);
-            logStartup("finalize page.load done");
+            // Only reachable when the page-level timeout fires before onPageStarted.
+            trace.skipStep("page.load", getString(R.string.startup_detail_page_timeout));
+            logStartup("skip page.load (timeout)");
         }
         StartupTrace.Step injectStep = trace.getStep("page.inject");
         if (injectStep != null && !isTerminal(injectStep.status)) {
@@ -1684,15 +1830,18 @@ public final class MainActivity extends AppCompatActivity
         }
         StartupTrace.Step domStep = trace.getStep("page.domready");
         if (domStep != null && !isTerminal(domStep.status)) {
-            trace.finishStep("page.domready", StartupTrace.Status.DONE,
-                    getString(R.string.startup_detail_page_loaded));
-            logStartup("finalize page.domready done");
+            trace.skipStep("page.domready",
+                    getString(R.string.startup_detail_page_timeout));
+            logStartup("skip page.domready (timeout)");
         }
         StartupTrace.Step resStep = trace.getStep("page.resources");
-        if (resStep != null && !isTerminal(resStep.status)) {
+        if (resStep != null && !resStep.background && !isTerminal(resStep.status)) {
             trace.finishStep("page.resources", StartupTrace.Status.DONE,
                     getString(R.string.startup_detail_page_loaded));
             logStartup("finalize page.resources done");
+        }
+        if (resStep != null && resStep.background && !isTerminal(resStep.status)) {
+            logStartup("page.resources stays background/running at completion");
         }
         for (String id : traceScriptStepIds) {
             StartupTrace.Step step = trace.getStep(id);
@@ -1778,6 +1927,8 @@ public final class MainActivity extends AppCompatActivity
         }
         if ("dom-ready".equals(ev)) {
             finishStartupStep(trace, "page.domready", StartupTrace.Status.DONE, null);
+            PagePerf.log(webView, "dom-ready", TAG);
+            beginStartupInteractive(trace);
             return;
         }
         if ("index-empty".equals(ev)) {
@@ -2299,6 +2450,7 @@ public final class MainActivity extends AppCompatActivity
             if (view != webView) {
                 return;
             }
+            pageStartedAtMs = SystemClock.elapsedRealtime();
             // New document: the old scroll position no longer applies. Keep the
             // pulldown disabled until the probe reports the new page's state.
             if (pulldownContainer != null) {
@@ -2322,28 +2474,14 @@ public final class MainActivity extends AppCompatActivity
             if (view != webView) {
                 return;
             }
-            if (uiMode == UiMode.PAGE_LOADING) {
-                // Keep the startup log panel visible in PAGE_READY until the trace
-                // completes and the short completion hold ends.
-                startupPanelHoldActive = true;
-                setUiMode(UiMode.PAGE_READY);
-                handleStartupPageFinished(url);
-            } else if (uiMode == UiMode.PAGE_READY
-                    && startupPanelHoldActive
-                    && startupTrace != null
-                    && !startupTrace.isCompleted()) {
-                // M1: a top-level navigation (redirect / script navigation) started
-                // while the startup panel was already in PAGE_READY waiting for the
-                // first document's scripts. handleStartupPageStarted restarted
-                // page.domready/page.resources for the new document; finish that
-                // document's round here so the trace can still complete and the
-                // panel auto-dismisses (or becomes tappable to dismiss).
-                // PAGE_ERROR and an already-completed trace are deliberately
-                // excluded so the error layer / 2s completion hold stay intact.
-                handleStartupPageFinished(url);
-            }
-            // Never hide a PAGE_ERROR overlay here: onReceivedError may be
-            // followed by onPageFinished for WebView's built-in error page.
+            logStartup("onPageFinished afterPageStart="
+                    + formatPageElapsed(elapsedSincePageStartMs()));
+            // Only finishes the background page.resources step (and, when the
+            // bootstrap dom-ready marker never arrived, acts as the DOM-ready
+            // fallback). It never switches to PAGE_READY on its own, never waits for
+            // scripts here, and never hides a PAGE_ERROR overlay.
+            handleStartupPageFinished(url);
+            PagePerf.log(view, "onPageFinished", TAG);
             installAtTopProbe(view);
             installNoTextSelection(view);
         }
@@ -2354,6 +2492,12 @@ public final class MainActivity extends AppCompatActivity
             if (view != webView) {
                 return;
             }
+            logStartup("onPageCommitVisible afterPageStart="
+                    + formatPageElapsed(elapsedSincePageStartMs()));
+            // The startup panel may be dismissed before onPageFinished once DOM ready
+            // + scripts finish, so the at-top probe must be present from the first
+            // visual commit (it is idempotent; onPageFinished re-runs it).
+            installAtTopProbe(view);
             // 1.1.6: install the no-text-selection style/listeners as early as
             // the first visual commit; onPageFinished re-runs the idempotent
             // script for good measure.
@@ -2833,7 +2977,8 @@ public final class MainActivity extends AppCompatActivity
         if (engine == null || rendererLost) {
             return;
         }
-        if (uiMode == UiMode.FIRST_FETCH_LOADING || uiMode == UiMode.FIRST_FETCH_FAILED) {
+        if (uiMode == UiMode.FIRST_FETCH_LOADING || uiMode == UiMode.FIRST_FETCH_FAILED
+                || uiMode == UiMode.PAGE_LOADING) {
             return;
         }
         App app = App.from(this);

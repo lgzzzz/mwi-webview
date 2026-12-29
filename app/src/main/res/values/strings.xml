@@ -232,6 +232,7 @@
     <string name="startup_detail_page_loaded">页面加载完成</string>
     <string name="startup_detail_inject_missing">未收到页面引导事件</string>
     <string name="startup_detail_script_timeout">等待超时，未收到完成事件</string>
+    <string name="startup_detail_page_timeout">等待超时，页面未就绪</string>
     <string name="startup_detail_page_failed">页面加载失败</string>
     <string name="startup_detail_renderer_crashed">渲染进程已崩溃</string>
 
