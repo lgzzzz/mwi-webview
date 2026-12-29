@@ -1,0 +1,5 @@
+# Copy to log.properties in the repository root, fill in the ingest token from
+# the lgz host, and rebuild the APK. Never commit log.properties.
+# The app posts each startup event to <uploadUrl>/<sessionId>/events.
+uploadUrl=http://101.133.156.172:18080/logs/api/sessions
+uploadToken=CHANGE_ME

@@ -4,6 +4,60 @@
 
 版本标题中的日期取自对应的 QA 验收记录；QA 记录未给出日期的中间版本只写版本号。QA 结论为 FAIL 的中间版本已被后续版本取代，不应安装。
 
+## [1.5.0] - 2026-12-29
+
+QA 验收：[ADDENDUM-1.5.0](docs/qa/ADDENDUM-1.5.0.md)（**PASS**，启动日志实时上传与 `lgz` 托管；debug 构建，Android 15 / API 35 模拟器）
+
+### 变更
+
+- 版本升至 1.5.0（versionCode 17）。**远程 `update.json` 仍为 1.4.1（versionCode 16），本次未发布
+  1.5.0，也未构建 release APK**（工作树缺少 release 签名材料）；端到端验收使用 debug 包。
+- 启动日志实时上传：`StartupTrace` 新增不可变 `Snapshot` / `Listener`，步骤新增、开始、完成、
+  失败、跳过、完成汇总以及完成后的后台版本检查更新会立即异步上报；上传与启动面板、加载耗时互不
+  阻塞。`App` 在进程启动时先建会话，`MainActivity` 的重载、Activity 重建与渲染进程重建分别使用
+  对应 reason；每个事件都是自包含的完整快照，包含 App 版本、设备型号/Android 版本、步骤状态/
+  耗时/详情与总耗时，不包含游戏 URL/角色 ID、账号、页面内容、Android ID 或 logcat。
+- 新增 `com.lgz.mwishell.startuplog`（`StartupLogUploader`、`StartupLogJson`）：后台单线程、
+  每会话只保留最新待发快照、瞬时错误最多 5 次指数退避（0.5/1/2/4 秒）、永久 4xx 不重试、禁用
+  重定向、令牌只在请求头；无磁盘离线补传，失败不弹窗、不影响启动。
+- 构建配置：仓库根 `log.properties`（已忽略，示例 `log.properties.example`）提供 `uploadUrl` /
+  `uploadToken`，构建时写入 BuildConfig；缺失或占位符时上传静默禁用。真实令牌未入库。
+- `lgz` 更新服务纳入仓库 `server/` 并扩展为更新 + 启动日志服务：沿用 `101.133.156.172:18080`
+  与原 `/mwi/` 更新契约，新增携带 Bearer 令牌的日志上报/查询接口和 `/logs/` 查看页（每 2 秒
+  刷新，view token 只存 `sessionStorage`）。日志按会话写入 NDJSON（逐条 fsync、重启恢复、
+  `seq` 去重且允许跳号），带 64 KiB 请求、每会话 200 条、200 会话、64 MiB / 14 天清理和每 IP
+  限流；日志目录不对外静态提供。
+- 服务改由用户级 systemd 单元 `mwi-update.service` 托管：`Restart=always` / `RestartSec=2`、
+  `enabled` + linger 随开机启动，无需 root；原 PID 文件/nohup 管理移除，`ctl.sh` 等委托
+  `systemctl --user`，`healthcheck.sh` 同时校验更新与日志接口。新增幂等 `server/deploy.sh`。
+- 文档：新增 [server/README.md](server/README.md)（接口 schema、限额、令牌获取、部署与运维），
+  更新 README、ARCHITECTURE、TESTING 与文档索引。
+
+### 验证
+
+- `tools/build.sh test` 通过：JUnit **145** 项（0 失败 / 1 项可选跳过；1.4.1 的 119 项 + 1.5.0
+  新增 26 项：`StartupTraceListener` 7、`StartupLogJson` 9、`StartupLogUploader` 10）+ Node
+  bootstrap **19** 项（17 通过 / 2 项可选跳过）+ server Python **39** 项（`server/tests`）。
+- `tools/build.sh debug` 生成 `dist/mwi-shell-1.5.0-debug.apk`（9,033,925 字节，SHA-256
+  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名）；未构建
+  release。模拟器原 1.4.1（release 签名）记录后卸载，安装 1.5.0 debug。
+
+### 验收
+
+- 2026-12-29 在 `emulator-5554`（Android 15 / API 35）与远端 `lgz` 完成端到端验收（**PASS**）：
+  冷启动过程中轮询在 12:04:57 即看到进行中会话（`completed=false`），共观察到 14 次状态变化，
+  12:06:23 完成时 `seq=22`、`kind=complete`，16 个步骤与启动面板、logcat
+  `[startup] complete total=86.38 s steps=16` 一致。
+- 停止 `mwi-update.service` 后冷启动 `TotalTime=1902 ms`，5 秒时面板正常推进，无崩溃 / ANR；
+  恢复服务后 App 未重启，完成快照送达（15 步 / 83.28 s）。停机超过 5 次重试窗口的中间快照
+  不补传，后续快照携带完整状态。
+- 无头 Chrome 实测 `/logs/` 输入 viewToken 后可查看并自动刷新；`kill -9` 后约 2 秒 systemd
+  拉起（`NRestarts 0→1`），healthcheck 再次通过、会话数据保留；`enabled` 且 `Linger=yes`。
+  原 `update.json` / APK 哈希未变，405 / 403 契约回归通过；45 个证据文件、18 个远端文件、
+  git 跟踪文件与 journal 的令牌扫描均无命中。
+- 未重启远端主机验证真实开机自启（依据 `enabled` + `Linger=yes`）；未在真机或移动浏览器验证；
+  未单独动态触发 `reload` / `renderer_rebuild` reason（有单测覆盖）；明文 HTTP 为既有架构限制。
+
 ## [1.4.1] - 2026-12-28
 
 QA 验收：[ADDENDUM-1.4.1](docs/qa/ADDENDUM-1.4.1.md)（**PASS**，应用内自更新端到端，Android 15 / API 35 模拟器）

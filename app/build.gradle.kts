@@ -11,6 +11,31 @@ if (signingPropsFile.exists()) {
 }
 val releaseStoreFile = rootProject.file(signingProps.getProperty("storeFile", "keystore/mwi-shell-release.jks"))
 
+// Optional startup-log upload endpoint and ingest token. Keeping the token out
+// of the repository lets builds without log.properties silently disable upload.
+val logPropsFile = rootProject.file("log.properties")
+val logProps = Properties()
+if (logPropsFile.exists()) {
+    logPropsFile.inputStream().use { logProps.load(it) }
+}
+val logUploadUrl = logProps.getProperty("uploadUrl", "").trim()
+val logUploadToken = logProps.getProperty("uploadToken", "").trim()
+val buildConfigString: (String) -> String = { value ->
+    val escaped = buildString {
+        for (c in value) {
+            when (c) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c.code < 0x20) append(String.format("\\u%04x", c.code)) else append(c)
+            }
+        }
+    }
+    "\"$escaped\""
+}
+
 // Signing material is kept out of the public repository. Without it, debug
 // and unit tests fall back to Android's default debug key; release builds
 // fail with an explicit message.
@@ -39,8 +64,11 @@ android {
         applicationId = "com.lgz.mwishell"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.4.1"
+        versionCode = 17
+        versionName = "1.5.0"
+
+        buildConfigField("String", "STARTUP_LOG_UPLOAD_URL", buildConfigString(logUploadUrl))
+        buildConfigField("String", "STARTUP_LOG_UPLOAD_TOKEN", buildConfigString(logUploadToken))
     }
 
     signingConfigs {

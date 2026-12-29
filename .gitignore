@@ -10,6 +10,7 @@ captures/
 
 # Machine-local configuration
 local.properties
+log.properties
 
 # Signing material is local-only and must never be committed.
 keystore/

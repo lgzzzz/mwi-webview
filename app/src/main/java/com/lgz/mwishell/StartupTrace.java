@@ -7,13 +7,16 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Thread-safe model of one app startup trace.
  *
  * <p>Steps are stored in definition order and exposed only through immutable
- * {@link Step} snapshots. All public methods are synchronized; the clock is
- * injectable so unit tests do not touch the Android runtime.</p>
+ * {@link Step} snapshots. State access is synchronized internally; optional
+ * {@link Listener}s are notified with an immutable {@link Snapshot} after a
+ * real state change, outside the internal lock. The clock is injectable so
+ * unit tests do not touch the Android runtime.</p>
  */
 public final class StartupTrace {
 
@@ -59,6 +62,51 @@ public final class StartupTrace {
         public String getDetail() { return detail; }
     }
 
+    /**
+     * Immutable snapshot of the whole trace at one revision. {@link #totalMs} is
+     * frozen once the trace is completed and otherwise reflects {@link #capturedAtMs}.
+     */
+    public static final class Snapshot {
+        public final long startedAtMs;
+        public final long finishedAtMs;
+        public final long capturedAtMs;
+        public final boolean completed;
+        public final long totalMs;
+        public final long revision;
+        public final List<Step> steps;
+
+        private Snapshot(long startedAtMs, long finishedAtMs, long capturedAtMs,
+                         boolean completed, long totalMs, long revision, List<Step> steps) {
+            this.startedAtMs = startedAtMs;
+            this.finishedAtMs = finishedAtMs;
+            this.capturedAtMs = capturedAtMs;
+            this.completed = completed;
+            this.totalMs = totalMs;
+            this.revision = revision;
+            this.steps = steps;
+        }
+
+        public Step getStep(String id) {
+            if (id == null) {
+                return null;
+            }
+            for (Step step : steps) {
+                if (id.equals(step.id)) {
+                    return step;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Receives an immutable snapshot after each real trace change. Callbacks run
+     * outside the trace lock and must be fast and non-blocking.
+     */
+    public interface Listener {
+        void onTraceChanged(Snapshot snapshot);
+    }
+
     private static final class MutableStep {
         final String id;
         final String label;
@@ -89,8 +137,10 @@ public final class StartupTrace {
     private final Clock clock;
     private final long startedAtMs;
     private final Map<String, MutableStep> steps = new LinkedHashMap<>();
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private long finishedAtMs;
     private boolean completed;
+    private long revision;
 
     public StartupTrace() {
         this(SYSTEM_CLOCK.nowMs(), SYSTEM_CLOCK);
@@ -105,79 +155,161 @@ public final class StartupTrace {
         this.startedAtMs = startedAtMs;
     }
 
-    public synchronized void defineStep(String id, String label, boolean background) {
-        if (id == null || steps.containsKey(id)) {
-            return;
+    public void defineStep(String id, String label, boolean background) {
+        Snapshot snapshot = null;
+        synchronized (this) {
+            if (id == null || steps.containsKey(id)) {
+                return;
+            }
+            steps.put(id, new MutableStep(id, label != null ? label : id, background));
+            revision++;
+            if (!listeners.isEmpty()) {
+                snapshot = snapshotLocked(clock.nowMs());
+            }
         }
-        steps.put(id, new MutableStep(id, label != null ? label : id, background));
+        dispatch(snapshot);
     }
 
-    public synchronized void startStep(String id) {
+    public void startStep(String id) {
         if (id == null) {
             return;
         }
-        MutableStep step = getOrCreate(id);
-        if (step.status == Status.RUNNING) {
-            // Repeated start while running is a no-op and keeps the original start time.
-            return;
-        }
-        step.status = Status.RUNNING;
-        step.startedAtMs = clock.nowMs();
-        step.endedAtMs = 0L;
-        step.detail = "";
-    }
-
-    public synchronized void finishStep(String id, Status status, String detail) {
-        if (id == null) {
-            return;
-        }
-        MutableStep step = getOrCreate(id);
-        if (isTerminal(step.status)) {
-            // The first terminal state wins; repeated finish calls do not overwrite it.
-            return;
-        }
-        Status target = normalizeTerminalStatus(status);
-        long now = clock.nowMs();
-        if (step.status == Status.PENDING) {
-            // Finished without ever being started: start and end at the same instant.
+        Snapshot snapshot = null;
+        synchronized (this) {
+            MutableStep step = getOrCreate(id);
+            if (step.status == Status.RUNNING) {
+                // Repeated start while running is a no-op and keeps the original start time.
+                return;
+            }
+            long now = clock.nowMs();
+            step.status = Status.RUNNING;
             step.startedAtMs = now;
+            step.endedAtMs = 0L;
+            step.detail = "";
+            revision++;
+            if (!listeners.isEmpty()) {
+                snapshot = snapshotLocked(now);
+            }
         }
-        step.status = target;
-        step.endedAtMs = now;
-        step.detail = detail != null ? detail : "";
+        dispatch(snapshot);
     }
 
-    public synchronized void finishStep(String id, boolean ok, String detail) {
+    public void finishStep(String id, Status status, String detail) {
+        if (id == null) {
+            return;
+        }
+        Snapshot snapshot = null;
+        synchronized (this) {
+            MutableStep step = getOrCreate(id);
+            if (isTerminal(step.status)) {
+                // The first terminal state wins; repeated finish calls do not overwrite it.
+                return;
+            }
+            Status target = normalizeTerminalStatus(status);
+            long now = clock.nowMs();
+            if (step.status == Status.PENDING) {
+                // Finished without ever being started: start and end at the same instant.
+                step.startedAtMs = now;
+            }
+            step.status = target;
+            step.endedAtMs = now;
+            step.detail = detail != null ? detail : "";
+            revision++;
+            if (!listeners.isEmpty()) {
+                snapshot = snapshotLocked(now);
+            }
+        }
+        dispatch(snapshot);
+    }
+
+    public void finishStep(String id, boolean ok, String detail) {
         finishStep(id, ok ? Status.DONE : Status.FAILED, detail);
     }
 
-    public synchronized void skipStep(String id, String detail) {
+    public void skipStep(String id, String detail) {
         if (id == null) {
             return;
         }
-        MutableStep step = getOrCreate(id);
-        String text = detail != null ? detail : "";
-        if (step.status == Status.SKIPPED) {
-            // Repeated skip only refreshes the detail; the end time stays as first recorded.
-            step.detail = text;
-            return;
+        Snapshot snapshot = null;
+        synchronized (this) {
+            MutableStep step = getOrCreate(id);
+            String text = detail != null ? detail : "";
+            if (step.status == Status.SKIPPED) {
+                // Repeated skip only refreshes the detail; the end time stays as first recorded.
+                if (text.equals(step.detail)) {
+                    return;
+                }
+                step.detail = text;
+                revision++;
+                if (!listeners.isEmpty()) {
+                    snapshot = snapshotLocked(clock.nowMs());
+                }
+            } else {
+                long capturedAtMs = 0L;
+                boolean haveClock = false;
+                if (step.status == Status.PENDING) {
+                    step.startedAtMs = 0L;
+                    step.endedAtMs = 0L;
+                } else {
+                    capturedAtMs = clock.nowMs();
+                    haveClock = true;
+                    step.endedAtMs = capturedAtMs;
+                }
+                step.status = Status.SKIPPED;
+                step.detail = text;
+                revision++;
+                if (!listeners.isEmpty()) {
+                    if (!haveClock) {
+                        capturedAtMs = clock.nowMs();
+                    }
+                    snapshot = snapshotLocked(capturedAtMs);
+                }
+            }
         }
-        if (step.status == Status.PENDING) {
-            step.startedAtMs = 0L;
-            step.endedAtMs = 0L;
-        } else {
-            step.endedAtMs = clock.nowMs();
-        }
-        step.status = Status.SKIPPED;
-        step.detail = text;
+        dispatch(snapshot);
     }
 
-    public synchronized void complete() {
-        if (completed) {
+    public void complete() {
+        Snapshot snapshot = null;
+        synchronized (this) {
+            if (completed) {
+                return;
+            }
+            long now = clock.nowMs();
+            finishedAtMs = now;
+            completed = true;
+            revision++;
+            if (!listeners.isEmpty()) {
+                snapshot = snapshotLocked(now);
+            }
+        }
+        dispatch(snapshot);
+    }
+
+    /** Registers a listener; it is not called for the current state, only future changes. */
+    public void addListener(Listener listener) {
+        if (listener == null) {
             return;
         }
-        finishedAtMs = clock.nowMs();
-        completed = true;
+        synchronized (this) {
+            if (!listeners.contains(listener)) {
+                listeners.add(listener);
+            }
+        }
+    }
+
+    public void removeListener(Listener listener) {
+        if (listener == null) {
+            return;
+        }
+        synchronized (this) {
+            listeners.remove(listener);
+        }
+    }
+
+    /** Immutable snapshot of the current trace state, including the current total. */
+    public synchronized Snapshot getSnapshot() {
+        return snapshotLocked(clock.nowMs());
     }
 
     public synchronized boolean isCompleted() {
@@ -249,6 +381,31 @@ public final class StartupTrace {
         }
         MutableStep step = steps.get(id);
         return step == null ? null : step.snapshot();
+    }
+
+    /** Must be called while holding the monitor. */
+    private Snapshot snapshotLocked(long capturedAtMs) {
+        List<Step> snapshots = new ArrayList<>(steps.size());
+        for (MutableStep step : steps.values()) {
+            snapshots.add(step.snapshot());
+        }
+        long end = completed ? finishedAtMs : capturedAtMs;
+        long totalMs = Math.max(0L, end - startedAtMs);
+        return new Snapshot(startedAtMs, finishedAtMs, capturedAtMs, completed,
+                totalMs, revision, Collections.unmodifiableList(snapshots));
+    }
+
+    private void dispatch(Snapshot snapshot) {
+        if (snapshot == null) {
+            return;
+        }
+        for (Listener listener : listeners) {
+            try {
+                listener.onTraceChanged(snapshot);
+            } catch (RuntimeException ignored) {
+                // Observers must never break startup or other observers.
+            }
+        }
     }
 
     private MutableStep getOrCreate(String id) {

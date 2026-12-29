@@ -1,7 +1,8 @@
 # Tests
 
-The default test runs cover the userscript engine, the startup trace and the app updater.
-No device, game account or external network is required.
+The default test runs cover the userscript engine, the startup trace, the app updater, the
+startup-log uploader and the hosted log server's Python implementation. No device, game
+account or external network is required.
 
 ## 1. Node: bootstrap / GM shim semantics
 
@@ -88,6 +89,32 @@ source tools/android-env.sh
 suites (the Android unit-test classpath has no `com.sun.net.httpserver`). It listens on
 `127.0.0.1:0`, so no external network is touched.
 
+Startup trace and startup-log upload suites (added in 1.5.0, pure JVM):
+
+- `StartupTraceTest` – existing trace clock/status/order/terminal-state coverage (19 tests);
+  the listener refactor in 1.5.0 keeps their semantics and clock call counts unchanged.
+- `StartupTraceListenerTest` – real changes notify in order with increasing revisions;
+  duplicate/no-op mutations do not notify; skip notifies only when it changes state or
+  detail; listeners run outside the trace lock (a listener may call back into the trace)
+  and one throwing listener does not affect the others; snapshots are immutable and
+  detached; post-complete background updates still notify with a frozen total; removed
+  listeners stop receiving events.
+- `startuplog/StartupLogJsonTest` – exact self-contained envelope, epoch and monotonic
+  fields, completed trace with frozen total and background flag, JSON escaping and
+  unpaired-surrogate replacement, code-point length limits, step field bounds, fallback
+  truncation under the server's 64 KiB limit, null/blank metadata fallbacks, control
+  character and step-id sanitization, and a null step list.
+- `startuplog/StartupLogUploaderTest` – config/URL/token validation and constructor guards;
+  live `session` → running snapshots → `complete` → late background update; a blocked
+  request keeps only the newest pending snapshot and does not block trace updates;
+  transient failures retry with the configured backoff and the same payload; permanent
+  4xx and redirects are not retried; five attempts then give up; a newer snapshot arriving
+  during backoff replaces the pending payload; `close()` stops the worker and detaches
+  listeners. The token appears only in the `Authorization` header, never in the body or
+  warning text.
+- `StartupLogTestServer` – the suite's loopback HTTP/1.1 helper (same `java.net.ServerSocket`
+  approach as `TestHttpServer`; no external network or real host).
+
 The JVM tests do **not** exercise `MainActivity` dialogs, `PackageManager` reads of a real
 APK, `FileProvider`, the unknown-sources settings intent or the system installer. Those
 paths were covered by Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
@@ -100,9 +127,20 @@ hash / signature verification failure, denied install permission, re-download re
 process-reclamation recovery end-to-end, and did not test real devices, API 26–28 devices
 or other vendor ROMs.
 
+The 1.5.0 upload path is not covered by JVM tests at the Android runtime boundary either:
+`App`/`MainActivity` wiring, network reachability, the remote viewer and the systemd unit
+were verified by Android 15 / API 35 emulator QA on 2026-12-29
+([ADDENDUM-1.5.0](qa/ADDENDUM-1.5.0.md)). That run covered live upload during a cold
+start, server downtime without blocking startup, a browser viewer session, `kill -9`
+auto-restart and the unchanged update channel. It did **not** cover a real reboot (boot
+persistence rests on `enabled` + `Linger=yes`), a release APK (no signing material in the
+worktree), real devices or mobile browsers, or a dynamic `reload` / `renderer_rebuild`
+reason (those paths have unit coverage). Plain HTTP remains a known architectural limit.
+
 Gradle writes XML results under `app/build/test-results/testDebugUnitTest/`.
-The current totals are JUnit 119 tests (1 optional online-source test skipped) and Node
-19 tests (2 optional skipped).
+The current totals are JUnit 145 tests (1 optional online-source test skipped), Node
+19 tests (2 optional skipped) and 39 Python server tests (run by `tools/build.sh test`
+when `python3` is available).
 
 ### 1.2.0: bundled scripts + notify-only version check
 
@@ -147,3 +185,33 @@ flags remain, `getRecords()` shows the bundled versions, and GM state is still t
   ASC) and never select the whole code column; also simulates the character-based chunk
   loop on a multi-byte string and checks the chunk byte bound. The real on-device path is
   verified by QA on the emulator.
+
+## 3. Server (Python stdlib unittest)
+
+The `lgz` update + startup-log server is plain Python 3 (3.9+ compatible) with no third-party
+dependencies, so it has its own stdlib `unittest` suite. `tools/build.sh test` runs it after
+the Gradle and Node tests when `python3` exists; run it directly with:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server/tests -p 'test_*.py'
+```
+
+`server/tests/test_log_store.py` covers:
+
+- strict event validation (unknown/missing fields, bool/float for int, enums, UUID v4,
+  lengths, step id pattern, control characters/surrogates, strict JSON including duplicate
+  keys and `NaN`/`Infinity`);
+- token loading/comparison, symlink config rejection, invalid config not echoing secrets, and
+  idempotent quiet `mint_config.py`;
+- the per-IP token-bucket limiter (burst, refill, bounded table);
+- session store append/dedupe with seq gaps, file/directory modes, session-id mismatch
+  rejection, reload and corrupt-tail truncation, empty/corrupt file removal, event limits,
+  retention and session/total-byte eviction, and detail/summary for a complete trace.
+
+`server/tests/test_http.py` drives the real handler on an ephemeral loopback port with
+temporary directories and a temporary token config (never the live host or real tokens). It
+covers the unchanged update channel (`GET`/`HEAD`, APK type, `POST` 405, directory traversal,
+no log access under `/mwi/`), public viewer assets and redirect, viewer/API method and token
+checks, `HEAD`, ingest + query + detail, auth/path mismatch/invalid events, framing and
+`Content-Type` rules, method handling, token-free access logs, per-session and rate limits,
+and the update channel staying alive when the log config is missing.

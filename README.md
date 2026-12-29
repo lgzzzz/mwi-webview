@@ -7,16 +7,28 @@
 直到你在应用里明确退出。6 个油猴脚本及其 `@require` 依赖已内置在 APK 中，离线首次启动也能使用。
 版本检查只提醒有新版本，不下载正文、不写脚本、不自动升级。脚本管理里可以逐个开关，也可以执行
 脚本注册的菜单命令。应用自身更新需要手动检查：在 **更多 → 检查应用更新** 中确认后下载、校验并
-交给系统安装器安装，不会自动检查或自动安装。
+交给系统安装器安装，不会自动检查或自动安装。每次启动/重载的「启动日志」会在步骤变化时实时上传
+到远程主机 `lgz`（见「启动日志」）。
 
-**当前版本：1.4.1（versionCode 16）**<br>
+**当前源码版本：1.5.0（versionCode 17）**<br>
+**构建/发布状态：** 1.5.0 新增启动日志实时上传与 `lgz` 日志托管；远程 `update.json` 仍为
+1.4.1（versionCode 16），本次未发布 1.5.0，也未构建 release APK（工作树缺少 release 签名
+材料）。1.5.0 实际构建并验收的是调试包 `dist/mwi-shell-1.5.0-debug.apk`（9,033,925 字节，
+SHA-256 `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名，
+允许 WebView DevTools）；它与 release 签名不同，不能覆盖已安装的 1.4.1。
+
+**已发布版本：1.4.1（versionCode 16）**<br>
 **安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.4.1.apk` · Android 8.0+ · 约 7.1 MB（7,419,622 字节）<br>
 **SHA-256：** `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`
 
 校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录的调试包
 `dist/mwi-shell-1.4.1-debug.apk`（8,929,327 字节，SHA-256
 `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`，允许 WebView DevTools）
-和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；升级请使用 1.4.1。
+和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；已发布版本升级
+请使用 1.4.1。
+**1.5.0 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
+「验证与开发」及 [ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)）：启动过程中日志实时到达，
+服务停机不阻塞启动，查看页与用户级 systemd 托管、`kill -9` 自动重启通过，原更新通道未变。
 1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力（版本号更高）。**1.4.1 与 1.4.0 的 QA
 验收结论均为 PASS**（2026-12-28，Android 15 / API 35 模拟器；详见「验证与开发」及
 [ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md)、[ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md)）：
@@ -30,9 +42,12 @@
 
 ## 安装与首次使用
 
-1. 先在本地按「验证与开发」的从源码构建步骤生成 `dist/mwi-shell-1.4.1.apk`。把该 APK 传到手机，
-   用文件管理器打开，允许“安装未知应用”后安装。也可以用 `adb install -r dist/mwi-shell-1.4.1.apk`。
-   已安装旧版时可以直接覆盖安装，数据和登录状态保留。
+1. 先在本地按「验证与开发」的从源码构建步骤生成 APK。发布版需要先恢复签名材料再运行
+   `tools/build.sh release`（1.5.0 的 release 本次未构建）；没有签名材料时可生成
+   `dist/mwi-shell-1.5.0-debug.apk`（默认 debug 签名，不能覆盖已安装的 release 包，只能卸载重装）。
+   把该 APK 传到手机，用文件管理器打开，允许“安装未知应用”后安装；也可以用
+   `adb install -r dist/mwi-shell-1.5.0-debug.apk`（已安装版本与待安装包签名一致时）。已安装旧版
+   且签名一致时可以直接覆盖安装，数据和登录状态保留。
 2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层显示
    “启动日志”（见下一节），把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
    初始化失败，可以点“重试”再次初始化，或“仍然进入游戏”（脚本可能不可用）。
@@ -65,6 +80,44 @@
 失败原因不在此处展开（`adb logcat -s MwiMain:I MWIEngine:I` 的 `[startup]` 日志里有详情；脚本错误
 仍可在脚本管理中查看）。
 
+### 启动日志实时上传（1.5.0）
+
+- 每次冷启动、Activity 重建、手动重新载入或渲染进程重建都会开始一个启动会话；每个步骤新增、
+  开始、完成、失败、跳过、完成汇总，以及完成后的后台版本检查更新，都会在发生变化时立即异步
+  上传到 `lgz`，不等待启动结束，也不阻塞启动面板。
+- 上传内容是与面板对应的结构化快照：步骤 id、名称、后台标记、状态、起止时间、耗时/详情、总耗时，
+  以及 App 版本和设备厂商/型号/Android 版本。**不上传**游戏 URL/角色 ID、账号、页面内容、
+  Android ID 或完整 logcat。
+- 后台单线程发送；网络慢时每个会话只保留最新待发快照，不无限排队。连接错误、超时、429、5xx
+  最多尝试 5 次（退避约 0.5/1/2/4 秒），等待期间有更新就改发最新；400/401/403/404/409/413/415
+  不重试。**没有磁盘离线补传**：若整个启动期间断网，或服务停机超过重试窗口，停机期间的中间
+  快照不会补传；服务恢复后的下一次快照会携带完整最新状态。上传失败只写 logcat（tag
+  `MwiStartupLog`），不影响启动或游戏。
+- 查看页：<http://101.133.156.172:18080/logs/>，首次打开需输入 viewToken；令牌只保存在当前
+  标签页的 `sessionStorage`，页面每 2 秒自动刷新。查看页及其静态资源不含日志数据，日志 API
+  需要令牌。
+- 上传配置来自仓库根 `log.properties`（示例见
+  [log.properties.example](log.properties.example)，文件被 `.gitignore` 忽略）：
+  `uploadUrl=http://101.133.156.172:18080/logs/api/sessions`、
+  `uploadToken=<ingestToken>`。构建时写入 `BuildConfig`；文件缺失、值为空或令牌为 `CHANGE_ME`
+  时上传静默禁用，不影响启动。修改配置后需重新构建 APK。**不要把令牌提交到仓库。**
+- 令牌保存在 `lgz` 的 `/home/lgz/mwi-update/mwi-log-config.json`（权限 0600）。按需通过 SSH
+  读取，不要写入网址或聊天：
+
+  ```sh
+  # 查看页令牌（浏览器中手动输入，不进入 APK）
+  ssh lgz 'python3 -c "import json;print(json.load(open(\"/home/lgz/mwi-update/mwi-log-config.json\"))[\"viewToken\"])"'
+  # 上报令牌（写入本机被忽略的 log.properties）
+  ssh lgz 'python3 -c "import json;print(json.load(open(\"/home/lgz/mwi-update/mwi-log-config.json\"))[\"ingestToken\"])"'
+  ```
+
+  `ingestToken` 会编入 APK，只具备受限追加能力；`viewToken` 不进入 APK。
+- 服务与运维：日志服务与更新通道共用 `101.133.156.172:18080`，由 `lgz` 的用户级 systemd
+  单元 `mwi-update.service` 托管（`Restart=always` / `RestartSec=2`，`enabled` + linger
+  随主机启动，无需 root）；原更新 `/mwi/` 接口不变。服务端源码、接口 schema、限额（单请求
+  64 KiB、每会话 200 条、200 会话、64 MiB、14 天）与部署/崩溃自启运维见
+  [server/README.md](server/README.md)。
+
 ## 操作区：从页面顶部触发区继续下拉
 
 - 平时游戏全屏；应用没有自己的常驻按钮栏（系统导航栏始终可见，见上一节）。
@@ -87,6 +140,7 @@
 ## 应用自身更新
 
 - 入口：**更多 → 检查应用更新**。只在手动点击时检查，不在后台自动检查、自动下载或自动安装。
+- 当前远程 `update.json` 仍指向 1.4.1（versionCode 16）；1.5.0 源码版本尚未发布到更新清单。
 - 更新清单地址固定为 `http://101.133.156.172:18080/mwi/update.json`。应用仅对 `101.133.156.172`
   放行明文 HTTP，其余域名仍强制 HTTPS。
 - 状态与操作：
@@ -297,6 +351,11 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
   （`keystore/mwi-shell-release.jks` 与仓库根 `keystore.properties`）不在公开仓库中，必须保存在
   私有备份里，否则无法覆盖升级（只能卸载重装，游戏登录和本地脚本数据会丢）。见
   [docs/SIGNING.md](docs/SIGNING.md)。
+- **启动日志上传依赖构建配置与网络**：未配置 `log.properties`（或令牌为占位符）时上传静默
+  禁用；整个启动期间断网或日志服务停机超过重试窗口时不做离线补传，只能依靠服务恢复后的后续
+  快照（启动完成快照会携带完整状态）。日志服务与更新通道都使用明文 HTTP（沿用 IP + 端口），
+  `ingestToken` / `viewToken` 只防未授权访问，不能防链路窃听；不要把账号、页面内容等敏感信息
+  写入日志。`viewToken` 仅从远端 0600 配置读取，不要写入仓库或 URL。上传失败不弹窗、不影响启动。
 - 本应用与 Milky Way Idle 官方无关。游戏自身更新可能导致脚本失效或样式异常；这类问题先看
   脚本管理里的错误信息，或暂时关闭对应脚本；脚本本身更新需等包含新版内置脚本的 APK。
 
@@ -304,6 +363,32 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 `docs/qa/REPORT.md` 记录最初的逐项验收与实测证据。`docs/qa/` 下的报告与脚本保留在仓库中；
 `docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
+
+**1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
+API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)
+与本机证据 `docs/qa/evidence/startup-log-hosting/SUMMARY.md`（证据目录被 gitignore，仅本机保留）：
+
+- `tools/build.sh test` 通过：JUnit **145** 项（0 失败 / 1 项可选跳过；新增
+  `StartupTraceListener` 7 项、`StartupLogJson` 9 项、`StartupLogUploader` 10 项）+ Node
+  bootstrap **19** 项（17 通过 / 2 项可选跳过）+ server Python **39** 项。
+- 工作树无 release 签名材料，1.5.0 只构建并验收了 debug 包 `dist/mwi-shell-1.5.0-debug.apk`
+  （9,033,925 字节，SHA-256
+  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名）；
+  未构建 release，远程 `update.json` 仍为 1.4.1（versionCode 16），未发布 1.5.0。模拟器原装
+  1.4.1（release 签名）记录后卸载，安装 1.5.0 debug。
+- **实时上报**：12:04:56 冷启动，12:04:57 轮询已看到会话且 `completed=false`，加载过程中观察
+  到 14 次状态变化；12:06:23 完成时 `seq=22`、`kind=complete`，16 个步骤与启动面板及 logcat
+  `[startup] complete total=86.38 s steps=16` 一致。
+- **服务停机**：停止 `mwi-update.service` 后冷启动 `TotalTime=1902 ms`，5 秒时面板正常推进，
+  无 FATAL / ANR；恢复服务后 App 未重启，完成快照送达（15 步 / 83.28 s）。停机超过 5 次重试
+  窗口的中间快照不补传，最终快照携带完整状态。
+- **托管与回归**：`kill -9` 后约 2 秒 systemd 拉起（`NRestarts 0→1`），healthcheck 再次通过
+  且会话数据保留；`systemctl --user is-enabled` 为 enabled、`Linger=yes`。原
+  `/mwi/update.json`、APK 哈希与 405/403 契约未变。查看页经无头 Chrome 实测可输入 viewToken
+  并自动刷新；令牌扫描 45 个证据文件、18 个远端文件与 journal 均无命中。
+- 未覆盖：未重启远端主机验证真实开机自启（依据 enabled + `Linger=yes`）；未构建 release；
+  未在真机或移动浏览器验证；未单独动态触发 `reload` / `renderer_rebuild` reason（有单测覆盖）；
+  明文 HTTP 为既有架构限制。
 
 **1.4.1 的 QA 验收结论为 PASS**（应用内自更新端到端，Android 15 / API 35 模拟器，2026-12-28），
 详见 [docs/qa/ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md) 与本机证据
@@ -340,7 +425,7 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 - 1.4.0 的成功检查、下载、未知来源授权与系统安装路径由 1.4.1 端到端验收以 1.4.0 为更新前版本覆盖
   （同一套更新实现）。
 
-**构建 / 自动测试与静态校验（1.4.1 当前产物）**：
+**构建 / 自动测试与静态校验（1.4.1 历史产物）**：
 
 - `tools/build.sh test` 通过：JUnit **119** 项（`com.lgz.mwishell.update` 55 项；1 项可选在线源检查
   跳过）+ Node bootstrap **19** 项（17 项通过，2 项可选跳过）。独立审查以 `--rerun-tasks` 复核结果
@@ -387,7 +472,7 @@ G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全�
 WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
 
 ```sh
-tools/build.sh test   # JUnit 119 项（1 项可选在线源检查跳过）+ Node bootstrap 19 项（2 项可选跳过）
+tools/build.sh test   # JUnit 145 + Node bootstrap 19 + server Python 39（1 项 JUnit / 2 项 Node 可选跳过）
 ```
 
 1.3.0 历史未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
@@ -409,9 +494,9 @@ tools/build.sh test   # JUnit 119 项（1 项可选在线源检查跳过）+ Nod
 git clone https://github.com/lgzzzz/mwi-webview.git mwi-webview
 cd mwi-webview
 source tools/android-env.sh
-tools/build.sh test      # JUnit + Node 测试
-tools/build.sh debug     # 生成 dist/mwi-shell-1.4.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
-tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shell-1.4.1.apk
+tools/build.sh test      # JUnit + Node + server Python 测试（无 python3 时跳过服务端测试）
+tools/build.sh debug     # 生成 dist/mwi-shell-1.5.0-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
+tools/build.sh release   # 需恢复签名材料；1.5.0 release 本次未构建
 ```
 
 `dist/` 是本地构建输出，已 gitignore、不入库。构建 release 前，先从私有备份恢复
@@ -419,22 +504,30 @@ tools/build.sh release   # 需恢复签名材料；生成并签名 dist/mwi-shel
 `chmod 600 keystore/mwi-shell-release.jks keystore.properties`；字段示例见
 `keystore.properties.example`，说明见 [docs/SIGNING.md](docs/SIGNING.md)。
 
+构建带启动日志上传的 APK 前，还需按「启动日志」一节的命令从 `lgz` 读取 `ingestToken`，写入仓库根
+`log.properties`（示例见 `log.properties.example`，权限建议 600，已被 `.gitignore` 忽略）。
+缺少该文件时仍可构建，但上传功能静默禁用；本次 1.5.0 验收所用的 debug 包已包含真实配置。
+
 主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、长按 guard、
 顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
 `PulldownTriggerSettings` / `PulldownTriggerSheet` / `NoTextSelectionGuard` 等），`.../engine/`
 是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、metadata 版本检查（`MetaUpdateChecker`）、
 GM 兼容层和注入；`.../update/` 是应用自更新（清单解析与校验、同源与版本判定、SHA-256、下载器、
-APK 安装前校验、`AppUpdateController` 状态机）；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
+APK 安装前校验、`AppUpdateController` 状态机）；`.../startuplog/` 是启动日志实时上传
+（`StartupLogUploader`、`StartupLogJson`）；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
 `require-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在
 `app/src/test/`。
 
 仓库结构：`docs/` 存放架构、构建、签名、模拟器、测试、DPS 归因、设计稿与 QA 文档（索引见
 [docs/README.md](docs/README.md)）；`tools/` 是环境（`tools/android-env.sh`）、构建
 （`tools/build.sh`）、产物校验（`tools/verify.sh`）和模拟器（`tools/emulator.sh`）脚本；
+`server/` 是 `lgz` 上的更新/启动日志服务端源码、systemd 单元、部署与测试（见
+[server/README.md](server/README.md)）；
 `gradle/libs.versions.toml` 集中管理依赖版本，`app/build.gradle.kts` 是应用构建脚本。变更记录见
 [CHANGELOG.md](CHANGELOG.md)。
 
 设计约定和接口见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，设计稿在
 [docs/designs/](docs/designs/README.md)，DPS 归因规则见 [docs/DPS-ATTRIBUTION.md](docs/DPS-ATTRIBUTION.md)。
 签名信息见 [docs/SIGNING.md](docs/SIGNING.md)，模拟器用法见 [docs/EMULATOR.md](docs/EMULATOR.md)，
-测试说明见 [docs/TESTING.md](docs/TESTING.md)；新电脑从 [docs/CONTINUE.md](docs/CONTINUE.md) 开始。
+测试说明见 [docs/TESTING.md](docs/TESTING.md)，日志服务运维见
+[server/README.md](server/README.md)；新电脑从 [docs/CONTINUE.md](docs/CONTINUE.md) 开始。

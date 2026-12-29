@@ -1,0 +1,21 @@
+[Unit]
+Description=MWI update files and startup-log service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=/home/lgz/mwi-update
+ExecStart=/usr/bin/python3 /home/lgz/mwi-update/mwi_http.py
+Restart=always
+RestartSec=2
+TimeoutStopSec=5
+KillMode=mixed
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=yes
+PrivateTmp=yes
+StandardOutput=append:/home/lgz/mwi-update/server.log
+StandardError=append:/home/lgz/mwi-update/server.log
+
+[Install]
+WantedBy=default.target

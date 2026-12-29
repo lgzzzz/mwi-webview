@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>MWI 启动日志</title>
+  <link rel="stylesheet" href="/logs/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>MWI 启动日志</h1>
+      <p class="subtitle">远程托管 · 每 2 秒刷新</p>
+    </div>
+    <div class="top-actions">
+      <span id="status" class="status" role="status" aria-live="polite"></span>
+      <button id="change-token" class="secondary" type="button" hidden>更换令牌</button>
+    </div>
+  </header>
+
+  <section id="token-panel" class="token-panel" hidden>
+    <form id="token-form" class="token-form">
+      <label for="token-input">查看令牌</label>
+      <p class="hint">令牌只保存在当前标签页的 sessionStorage 中，不会写入网址或服务端日志。</p>
+      <div class="token-row">
+        <input id="token-input" type="password" autocomplete="off" spellcheck="false"
+               placeholder="输入 viewToken" required>
+        <button type="submit">打开日志</button>
+      </div>
+      <p id="token-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <main id="workspace" class="workspace" hidden>
+    <aside class="sidebar" aria-label="启动会话">
+      <div class="sidebar-head">
+        <h2>启动会话</h2>
+        <span id="session-count" class="muted"></span>
+      </div>
+      <div id="session-list" class="session-list"></div>
+      <p id="empty-list" class="empty" hidden>还没有收到任何启动日志。</p>
+    </aside>
+
+    <section id="detail" class="detail" aria-live="polite">
+      <div id="detail-empty" class="empty">选择一个启动会话查看步骤。</div>
+      <div id="detail-body" hidden>
+        <div class="detail-head">
+          <div>
+            <h2 id="detail-title">启动会话</h2>
+            <p id="detail-meta" class="muted"></p>
+          </div>
+          <span id="detail-state" class="badge"></span>
+        </div>
+        <div class="summary-grid">
+          <div><span class="label">总耗时</span><strong id="detail-total"></strong></div>
+          <div><span class="label">当前步骤</span><strong id="detail-current"></strong></div>
+          <div><span class="label">最近更新</span><strong id="detail-updated"></strong></div>
+          <div><span class="label">事件数</span><strong id="detail-events"></strong></div>
+        </div>
+        <ol id="step-list" class="step-list"></ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    日志仅包含启动步骤、失败详情、App 版本与设备型号，不包含游戏账号或页面内容。
+  </footer>
+
+  <script src="/logs/app.js"></script>
+</body>
+</html>

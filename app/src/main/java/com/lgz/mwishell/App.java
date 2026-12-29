@@ -3,6 +3,7 @@ package com.lgz.mwishell;
 import android.app.Application;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -14,6 +15,7 @@ import androidx.appcompat.app.AppCompatDelegate;
 import com.lgz.mwishell.engine.AvailableUpdate;
 import com.lgz.mwishell.engine.RefreshResult;
 import com.lgz.mwishell.engine.UserscriptEngine;
+import com.lgz.mwishell.startuplog.StartupLogUploader;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -32,6 +34,7 @@ import java.util.function.Consumer;
 public final class App extends Application {
 
     private static final String TAG = "MwiApp";
+    private static final String STARTUP_UPLOAD_TAG = "MwiStartupLog";
     /** Startup log lines share the activity tag so logcat can follow one timeline. */
     private static final String STARTUP_LOG_TAG = "MwiMain";
     private static final String PREFS_NAME = "mwi_runtime";
@@ -54,6 +57,8 @@ public final class App extends Application {
     private volatile UserscriptEngine engine;
     /** Process-level startup trace owned by the app; replaced on reload/rebuilds. */
     private volatile StartupTrace startupTrace;
+    /** Receives live startup trace snapshots; null when upload is not configured. */
+    private StartupLogUploader startupLogUploader;
     /**
      * Trace that actually initiated the in-flight script refresh. Saved at start so
      * a refresh that completes after a reload cannot be recorded on the new trace.
@@ -68,8 +73,14 @@ public final class App extends Application {
         super.onCreate();
         // 1.2.1: startup trace starts as early as possible in the process lifecycle.
         long startupBeginMs = SystemClock.elapsedRealtime();
+        long startupBeginWallMs = System.currentTimeMillis();
         final StartupTrace trace = new StartupTrace(startupBeginMs);
         startupTrace = trace;
+        startupLogUploader = createStartupLogUploader();
+        if (startupLogUploader != null) {
+            startupLogUploader.track(trace, StartupLogUploader.REASON_COLD_START,
+                    startupBeginWallMs);
+        }
         trace.defineStep("app.init", getString(R.string.startup_step_app_init), false);
         trace.startStep("app.init");
         Log.i(STARTUP_LOG_TAG, "[startup] start app.init");
@@ -85,6 +96,25 @@ public final class App extends Application {
                 getString(R.string.startup_detail_app_init));
         Log.i(STARTUP_LOG_TAG,
                 "[startup] app.init done " + trace.getElapsedMs("app.init") + " ms");
+    }
+
+    private StartupLogUploader createStartupLogUploader() {
+        if (!StartupLogUploader.isConfigured(BuildConfig.STARTUP_LOG_UPLOAD_URL,
+                BuildConfig.STARTUP_LOG_UPLOAD_TOKEN)) {
+            Log.i(TAG, "startup log upload disabled (log.properties not configured)");
+            return null;
+        }
+        try {
+            StartupLogUploader.DeviceInfo device = new StartupLogUploader.DeviceInfo(
+                    Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, Build.VERSION.SDK_INT);
+            return new StartupLogUploader(BuildConfig.STARTUP_LOG_UPLOAD_URL,
+                    BuildConfig.STARTUP_LOG_UPLOAD_TOKEN,
+                    BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, device,
+                    message -> Log.w(STARTUP_UPLOAD_TAG, message));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "startup log upload disabled: " + e.getClass().getSimpleName());
+            return null;
+        }
     }
 
     public static App from(Context context) {
@@ -116,11 +146,22 @@ public final class App extends Application {
      * activity for explicit reloads and renderer rebuilds. An in-flight version
      * check keeps its reference to the old trace and will not touch the new one.
      */
-    public synchronized StartupTrace restartStartupTrace() {
-        StartupTrace trace = new StartupTrace(SystemClock.elapsedRealtime());
+    public synchronized StartupTrace restartStartupTrace(String reason) {
+        long startedAtMs = SystemClock.elapsedRealtime();
+        long startedAtEpochMs = System.currentTimeMillis();
+        StartupTrace trace = new StartupTrace(startedAtMs);
         startupTrace = trace;
+        StartupLogUploader uploader = startupLogUploader;
+        if (uploader != null) {
+            uploader.track(trace, reason, startedAtEpochMs);
+        }
         Log.i(STARTUP_LOG_TAG, "[startup] new trace started at " + trace.getStartedAtMs());
         return trace;
+    }
+
+    /** Backwards-compatible entry point; starts a new session with the generic reason. */
+    public synchronized StartupTrace restartStartupTrace() {
+        return restartStartupTrace(StartupLogUploader.REASON_RESTART);
     }
 
     public void setResumedActivity(MainActivity activity) {

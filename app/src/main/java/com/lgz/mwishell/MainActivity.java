@@ -83,6 +83,7 @@ import com.lgz.mwishell.engine.AvailableUpdate;
 import com.lgz.mwishell.engine.RefreshResult;
 import com.lgz.mwishell.engine.ScriptRecord;
 import com.lgz.mwishell.engine.UserscriptEngine;
+import com.lgz.mwishell.startuplog.StartupLogUploader;
 import com.lgz.mwishell.update.ApkInstallVerifier;
 import com.lgz.mwishell.update.AppUpdateController;
 import com.lgz.mwishell.update.UpdateManifest;
@@ -443,7 +444,8 @@ public final class MainActivity extends AppCompatActivity
         App startupApp = App.from(this);
         StartupTrace trace = startupApp.getStartupTrace();
         if (trace == null || trace.isCompleted()) {
-            trace = startupApp.restartStartupTrace();
+            trace = startupApp.restartStartupTrace(
+                    StartupLogUploader.REASON_ACTIVITY_RECREATED);
         }
         if (trace == null) {
             trace = new StartupTrace();
@@ -800,7 +802,7 @@ public final class MainActivity extends AppCompatActivity
     private void createWebViewAndEngine() {
         StartupTrace trace = startupTrace;
         if (trace == null || trace.isCompleted()) {
-            trace = startNewStartupTrace();
+            trace = startNewStartupTrace(StartupLogUploader.REASON_RESTART);
         }
 
         defineStartupStep(trace, "webview.create",
@@ -1020,7 +1022,7 @@ public final class MainActivity extends AppCompatActivity
         Log.i(TAG, "Rebuilding WebView and UserscriptEngine");
         dismissScriptDialogQuietly();
         destroyWebViewAndEngine();
-        startNewStartupTrace();
+        startNewStartupTrace(StartupLogUploader.REASON_RENDERER_REBUILD);
         createWebViewAndEngine();
         rendererLost = false;
         loadGameUrl();
@@ -1069,7 +1071,7 @@ public final class MainActivity extends AppCompatActivity
             return;
         }
         // An explicit reload starts a fresh startup trace for this page round.
-        startNewStartupTrace();
+        startNewStartupTrace(StartupLogUploader.REASON_RELOAD);
         preparePageStartupSteps();
         startPageLoadStep();
         setUiMode(UiMode.PAGE_LOADING);
@@ -1276,7 +1278,7 @@ public final class MainActivity extends AppCompatActivity
             App app = App.from(this);
             trace = app.getStartupTrace();
             if (trace == null) {
-                trace = app.restartStartupTrace();
+                trace = app.restartStartupTrace(StartupLogUploader.REASON_RESTART);
             }
             if (trace == null) {
                 trace = new StartupTrace();
@@ -1287,7 +1289,7 @@ public final class MainActivity extends AppCompatActivity
     }
 
     /** Starts a fresh trace (reload / renderer rebuild) and detaches old callbacks. */
-    private StartupTrace startNewStartupTrace() {
+    private StartupTrace startNewStartupTrace(String reason) {
         cancelStartupCompletionCallbacks();
         stopStartupTicker();
         startupAwaitingScripts = false;
@@ -1301,7 +1303,7 @@ public final class MainActivity extends AppCompatActivity
         lastStartupListSignature = "";
         StartupTrace trace = null;
         try {
-            trace = App.from(this).restartStartupTrace();
+            trace = App.from(this).restartStartupTrace(reason);
         } catch (Throwable t) {
             Log.w(TAG, "restartStartupTrace failed", t);
         }
@@ -1424,7 +1426,7 @@ public final class MainActivity extends AppCompatActivity
     private void preparePageStartupSteps() {
         StartupTrace trace = startupTrace;
         if (trace == null || trace.isCompleted()) {
-            trace = startNewStartupTrace();
+            trace = startNewStartupTrace(StartupLogUploader.REASON_RESTART);
         }
         cancelStartupCompletionCallbacks();
         stopStartupTicker();

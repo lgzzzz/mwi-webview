@@ -20,16 +20,20 @@
 - applicationId / namespace：`com.lgz.mwishell`
 - 应用名：`银河奶牛放置`
 - minSdk 26，compileSdk 35，targetSdk 35
-- versionCode 16，versionName `1.4.1`（1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力）
+- versionCode 17，versionName `1.5.0`（启动日志实时上传与 `lgz` 日志托管；远程 `update.json`
+  仍为 1.4.1 / versionCode 16，1.5.0 未发布）
 - Java 17 源码级别；Java/Kotlin 均可但请保持 Java 为主，避免额外插件。
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
-- 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`；应用更新放 `com.lgz.mwishell.update`
-- 当前最终 APK（本地构建产物，`dist/` 已 gitignore、不入库，克隆后需按 README「验证与开发」构建）：
+- 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`；应用更新放 `com.lgz.mwishell.update`；
+  启动日志上传放 `com.lgz.mwishell.startuplog`
+- 1.5.0 验收构建（本地构建产物，`dist/` 已 gitignore、不入库）：`dist/mwi-shell-1.5.0-debug.apk`
+  （9,033,925 B；SHA-256
+  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`；v2 调试签名）。
+  1.5.0 release 未构建（工作树缺少 release 签名材料）。
+- 当前已发布版本仍为 1.4.1（versionCode 16，本地构建产物，不入库）：
   `dist/mwi-shell-1.4.1.apk`（7,419,622 B；SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）
-- 调试包（同样是本地产物，不入库）：`dist/mwi-shell-1.4.1-debug.apk`（8,929,327 B；SHA-256
-  `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`）
 - 上一版 1.4.0（versionCode 15，首个包含应用自更新能力的版本）的本机产物保留为
   `dist/mwi-shell-1.4.0.apk`（7,419,618 B；SHA-256
   `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`），未改动。
@@ -225,6 +229,7 @@ public final class UserscriptEngine {
 - 外部链接：milkywayidle.com / milkywayidlecn.com 在 WebView 内，其他 http(s) 交系统浏览器。
 - 安全：Manifest 不导出除 launcher Activity 之外的组件；WebView 禁止 file access；
   JS bridge 只暴露所需方法；除应用更新主机 `101.133.156.172` 外不使用明文（见「应用自更新」）；
+  启动日志上传复用同一主机的明文放行，使用独立 Bearer 令牌鉴权（见「启动日志实时上传」）；
   FileProvider `com.lgz.mwishell.fileprovider` 不导出，仅通过临时 URI 授权把 `cacheDir/updates/`
   下的安装包交给系统安装器。
 - `WebView.setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)`（API 26+）。
@@ -278,6 +283,7 @@ public final class UserscriptEngine {
 `app/src/main/java/com/lgz/mwishell/update/`，UI 接入在 `MainActivity`（菜单 id
 `action_check_app_update`，对话框由 `AppUpdateController.Phase` 驱动）。1.4.1（versionCode 16）
 仅提升应用版本号，作为远程 `update.json` 的更新目标以验证应用内自更新，不改变本节的约定。
+1.5.0（versionCode 17）同样不改变本节的约定；远程 `update.json` 仍为 1.4.1，未发布 1.5.0。
 
 - 入口与清单地址：**更多 → 检查应用更新**；清单 URL 固定为
   `http://101.133.156.172:18080/mwi/update.json`（`AppUpdateController.MANIFEST_URL`）。
@@ -342,6 +348,59 @@ public final class UserscriptEngine {
   驱动的本地 HTTP 服务器验证清单拉取 / 下载的重定向、超限、截断、哈希与清理；见
   [TESTING.md](TESTING.md)。
 
+## 启动日志实时上传与 lgz 托管（1.5.0）
+
+每次启动/重载在「启动日志」面板显示的 `StartupTrace` 同时是上传模型：步骤新增、开始、完成、
+失败、跳过、完成汇总，以及完成后的后台版本检查更新，都会触发快照上报；不等待启动完成，不影响
+面板与启动耗时。
+
+- 观察者：`StartupTrace` 提供不可变 `Snapshot`（步骤列表、起止时间、`completed`、`totalMs`、
+  `revision`）和 `Listener`。只有真实状态变化才递增 revision 并通知（重复 define/start/finish、
+  无变化的 skip、二次 complete 不通知）；回调在释放对象锁后执行并隔离 `RuntimeException`，
+  单个监听器失败不影响启动或其它监听器。完成后 `totalMs` 冻结，后台步骤仍可更新并通知。
+- 接入：`App.onCreate` 在定义 `app.init` 前创建 `StartupLogUploader` 并 track 初始 trace
+  （reason `cold_start`）；`App.restartStartupTrace(reason)` 在 Activity 重建、手动重载、
+  渲染进程重建或其它重启时创建新 trace/session，`MainActivity` 传入 `activity_recreated` /
+  `reload` / `renderer_rebuild` / `restart`。会话完成后到达的后台版本检查更新仍发到原会话。
+- 事件：每个会话使用 UUID v4，`seq` 递增，`kind` 首条为 `session`、运行中为 `snapshot`、
+  首次完成为 `complete`。**每个请求都是自包含 JSON**（`schemaVersion=1`，完整字段见
+  [server/README.md](../server/README.md)），包含 `reason`、`app`、`device` 与完整 `trace`
+  快照，因此丢失前一条事件仍可由后续快照还原。`StartupLogJson` 为纯 JVM 序列化：限长、替换
+  控制字符、非法 step id 替换为 `_`、空元数据回退 `unknown`，并确保请求体不超过服务端
+  64 KiB 上限（极端步骤数/详情时降级裁剪步骤与字段）。不上传游戏 URL/角色 ID、账号、页面
+  内容、Android ID 或 logcat。
+- 发送：`StartupLogUploader`（`com.lgz.mwishell.startuplog`）只有一条 daemon 发送线程；
+  每会话最多保留一份最新待发快照，每进程最多跟踪 64 个会话（空闲旧会话可被淘汰）；同一请求
+  失败时按 0.5 / 1 / 2 / 4 秒退避共尝试 5 次，退避期间出现更新快照则改发最新；连接/超时/
+  408/429/5xx 可重试，其余非 2xx 永久放弃；禁用重定向与缓存。没有磁盘离线补传，失败仅写
+  logcat（不记录令牌）。令牌只在 `Authorization: Bearer` 头，不进入请求体或日志。
+- 构建配置：仓库根 `log.properties`（gitignore，示例 `log.properties.example`）的 `uploadUrl` /
+  `uploadToken` 在构建时写入 `BuildConfig.STARTUP_LOG_UPLOAD_URL` /
+  `STARTUP_LOG_UPLOAD_TOKEN`；缺失、空值、`CHANGE_ME` 或令牌格式不符（服务端要求 16–256 位
+  `[A-Za-z0-9._~-]`）时上传静默禁用，修改后需重新构建。1.5.0 验收 debug APK 编译进了真实配置，
+  因此 ingest token 存在于测试 APK 中（按设计只授予受限追加权限）。
+- 服务端：源码在仓库 `server/`，部署在 `lgz` 的 `/home/lgz/mwi-update/`，与更新通道共用
+  `0.0.0.0:18080`（不新开端口）。`server/mwi_http.py` 在保留原 `/mwi/` 路由、白名单、405/403
+  契约的同时新增：
+  - `POST /logs/api/sessions/<uuid>/events`（ingest token）：严格 schema 校验后追加；
+  - `GET /logs/api/sessions`、`GET /logs/api/sessions/<uuid>`（view token）：摘要列表 / 最新快照；
+  - `GET /logs/` 及静态资源：公开查看页（不含日志数据），每 2 秒轮询 API，令牌仅存
+    `sessionStorage`。
+- 存储与鉴权：两个随机令牌保存在 `/home/lgz/mwi-update/mwi-log-config.json`（0600，首次部署
+  生成、常量时间比较）；配置缺失不会影响更新通道，日志 API 返回 503。`server/log_store.py`
+  将会话写入 `logs/sessions/<uuid>.ndjson`（目录 0700、文件 0600，逐条 fsync，重启时加载并
+  截断损坏尾行）；`seq` 去重且允许跳号。限额：单请求 64 KiB、每会话 200 条、最多 200 会话、
+  合计 64 MiB、保留 14 天；另有每 IP 上报限流（240 次/分钟、突发 60）。错误码、schema 与查看
+  API 见 `server/README.md`。
+- 托管：用户级 systemd 单元 `~/.config/systemd/user/mwi-update.service`（`Restart=always`、
+  `RestartSec=2`、`StartLimitIntervalSec=0`、`WantedBy=default.target`），配合
+  `loginctl enable-linger lgz` 随开机启动；标准输出/错误追加 `server.log`，systemd 事件在
+  `journalctl --user -u mwi-update`。旧 PID 文件/nohup 管理已移除，`ctl.sh` / `start.sh` /
+  `stop.sh` / `restart.sh` 委托 `systemctl --user`，`healthcheck.sh` 校验 active / enabled /
+  linger、监听、原更新契约与日志路由。`server/deploy.sh` 幂等部署，保留 `mwi/`、`server.log`
+  与令牌配置；不需要 root。详见 [server/README.md](../server/README.md)。
+- 明文 HTTP 为既有架构限制：令牌用于阻止未授权访问，不能防止链路窃听。
+
 ## 注入与 GM 兼容关键点
 
 - WebView 不支持 `DOCUMENT_START_SCRIPT` 时，`install()` 返回 false；runtime 提示升级
@@ -397,20 +456,30 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
 ## 构建与验证
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
-- QA 的验收报告在 `docs/qa/REPORT.md`。1.4.1 验收 **PASS**（应用内自更新端到端，Android 15 /
+- QA 的验收报告在 `docs/qa/REPORT.md`。1.5.0 验收 **PASS**（启动日志实时上传与 `lgz` 托管，
+  debug 构建 + Android 15 / API 35 模拟器，2026-12-29）见 `docs/qa/ADDENDUM-1.5.0.md`；
+  1.4.1 验收 **PASS**（应用内自更新端到端，Android 15 /
   API 35 模拟器，2026-12-28）见 `docs/qa/ADDENDUM-1.4.1.md`；1.4.0 基线验收 **PASS** 见
   `docs/qa/ADDENDUM-1.4.0.md`；1.3.0 验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.3.0.md`（启动日志）；
   1.2.1 最终验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.2.1.md`；1.2.0 为
   **FAIL** 历史（`docs/qa/ADDENDUM-1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
   各自 `docs/qa/ADDENDUM-*.md`。报告必须包含实测证据和残余风险。
-- 自动测试：JUnit 119 项（原 64 项 + 应用更新 55 项；`tools/build.sh test`）+ Node bootstrap 19 项
-  （17 项通过，2 项可选跳过）。1.4.1 已通过 `tools/build.sh release` 产出并签名
+- 自动测试：JUnit 145 项（1.4.1 的 119 项 + 1.5.0 启动日志上传 26 项；1 项可选在线源检查跳过；
+  `tools/build.sh test`）+ Node bootstrap 19 项（17 项通过，2 项可选跳过）+ server Python 39 项
+  （`server/tests`，有 python3 时由 `tools/build.sh test` 运行）。
+  1.5.0 未构建 release（工作树缺少 release 签名材料），验收使用 `tools/build.sh debug` 产出的
+  `dist/mwi-shell-1.5.0-debug.apk`（versionCode 17，9,033,925 B，SHA-256
+  `421b6daad9aba47d96ef66a7e56c19e35da35bcf160669ee0a1b1088303e7823`，v2 调试签名）。
+  1.4.1 已通过 `tools/build.sh release` 产出并签名
   `dist/mwi-shell-1.4.1.apk`（versionCode 16，7,419,622 B，SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`），1.4.0 产物保留未改动。
   1.4.0 / 1.4.1 已在 Android 15 / API 35 模拟器完成基线与应用内自更新端到端验收（见上）；未在
   真机、API 26–28 真机或其它 ROM 验证，取消下载 / 断网 / 校验失败 / 拒绝授权 / 进程回收等异常
   分支未端到端实测。独立审查（task-7）无阻断 / 高 / 中问题，低优先级后续项见 ADDENDUM-1.4.1。
+  1.5.0 在模拟器实测冷启动实时上报、服务停机不阻塞、查看页与 `kill -9` 自动重启，并回归原
+  更新通道；未重启远端主机、未真机/移动浏览器、未单独动态触发 `reload` / `renderer_rebuild`
+  reason（有单测覆盖），明文 HTTP 为既有架构限制，详见 ADDENDUM-1.5.0。
   1.3.0 历史 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
   `#mwitools-procurement-host` 不挂载（character-scope），真实游戏 DOM / 真实战斗消息下的
   归因与 DPS 汇总未验证（harness 是 jsdom + 合成向量）；30 分钟后台检查、seed 失败路径等

@@ -11,13 +11,15 @@
 | 文件 | 内容 |
 |---|---|
 | [REPORT.md](REPORT.md) | 最初的独立 QA 报告（1.0.0）：逐项验收、可重复命令与实测证据 |
-| [ADDENDUM-1.4.1.md](ADDENDUM-1.4.1.md) | 当前最新验收（**PASS**，2026-12-28）：1.4.0 → 1.4.1 应用内检查更新、远程下载校验、未知来源授权与系统安装器覆盖升级（Android 15 / API 35 模拟器） |
+| [ADDENDUM-1.5.0.md](ADDENDUM-1.5.0.md) | 当前最新验收（**PASS**，2026-12-29）：启动日志实时上传、服务停机不阻塞、`/logs/` 查看页、用户级 systemd 自动重启与原更新通道回归（debug 构建，Android 15 / API 35 模拟器） |
+| [ADDENDUM-1.4.1.md](ADDENDUM-1.4.1.md) | 1.4.1 验收（**PASS**，2026-12-28）：1.4.0 → 1.4.1 应用内检查更新、远程下载校验、未知来源授权与系统安装器覆盖升级（Android 15 / API 35 模拟器） |
 | [ADDENDUM-1.4.0.md](ADDENDUM-1.4.0.md) | 1.4.0 基线验收（**PASS**，2026-12-28）：1.2.1 同签名覆盖安装、九项菜单、18080 未放行时检查超时失败 / 重试 / 关闭（Android 15 / API 35 模拟器） |
 | `ADDENDUM-*.md` | 更早版本验收补充：1.0.1、1.0.3、1.1.3、1.1.4、1.1.5、1.1.6、1.2.0、1.2.1、1.3.0（最近历史为 [ADDENDUM-1.3.0.md](ADDENDUM-1.3.0.md)，PASS，启动日志；1.2.0 是 FAIL 中间版） |
 | [PLAN.md](PLAN.md) | 最初的 QA 计划与验收清单 |
 | [PLAN-1.1.4.md](PLAN-1.1.4.md)、[PLAN-1.2.0.md](PLAN-1.2.0.md) | 对应版本的验收准备 |
 
-旧版报告与 addendum 原样保留，作为历史记录；当前验收结论以 1.4.1 为准（1.4.0 基线同为 PASS）。
+旧版报告与 addendum 原样保留，作为历史记录；当前验收结论以 1.5.0 为准（1.4.1、1.4.0 历史
+版本同为 PASS；1.5.0 只验收了 debug 构建，未构建 release、未发布到 `update.json`）。
 
 ## 脚本
 
@@ -40,3 +42,8 @@
 为 1.4.0 基线（[40-1.4.0-baseline-report.md](evidence/app-update/40-1.4.0-baseline-report.md)），
 `50`–`74`、`99` 为 1.4.1 端到端（[50-e2e-update-report.md](evidence/app-update/50-e2e-update-report.md)、
 校验清单 `99-sha256sums.txt`）。
+
+1.5.0 的验收证据在本机 `docs/qa/evidence/startup-log-hosting/`：`SUMMARY.md` 为汇总，
+`00`–`14` 为测试 / 构建 / 安装 / API / systemd 重启 / 更新回归 / 令牌扫描，`run1-cold-start/`
+为启动中实时上报，`run2-server-down-then-up/` 为停机与恢复，`run3-browser-viewer/` 为查看页实测。
+这些证据目录均被 gitignore，不随仓库分发。

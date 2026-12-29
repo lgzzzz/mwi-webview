@@ -5,7 +5,7 @@
 # Usage:
 #   tools/build.sh                # assembleRelease -> dist/mwi-shell-<versionName>.apk
 #   tools/build.sh debug          # assembleDebug   -> dist/mwi-shell-<versionName>-debug.apk
-#   tools/build.sh test           # unit tests (JUnit + Node tests if present)
+#   tools/build.sh test           # unit tests (JUnit + Node + server Python tests if present)
 #   tools/build.sh clean          # remove app/build and dist output
 #   tools/build.sh <gradle-task>  # pass any other task straight to ./gradlew
 set -euo pipefail
@@ -55,6 +55,13 @@ case "$MODE" in
         node --test app/src/test/js/*.test.mjs
       else
         echo "node not found; skipped JS tests" >&2
+      fi
+    fi
+    if [ -d server/tests ]; then
+      if command -v python3 >/dev/null 2>&1; then
+        PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s server/tests -p 'test_*.py'
+      else
+        echo "python3 not found; skipped server tests" >&2
       fi
     fi
     ;;
