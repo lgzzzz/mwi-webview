@@ -13,8 +13,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * SQLite persistence for installed userscripts, their {@code @require} bodies and the
- * per-script GM value store. All mutations happen inside transactions so an interrupted
+ * SQLite persistence for installed userscripts, their {@code @require} and {@code @resource}
+ * bodies and the per-script GM value store. All mutations happen inside transactions so an interrupted
  * install can never leave a half-written script next to a previous good version.
  *
  * <p>The store is a process-wide singleton: multiple {@link UserscriptEngine} instances
@@ -26,7 +26,20 @@ final class ScriptStore extends SQLiteOpenHelper
         implements BuiltinSeeder.Store, MetaUpdateChecker.Store {
 
     private static final String DB_NAME = "mwi_userscripts.db";
-    private static final int DB_VERSION = 2;
+    private static final int DB_VERSION = 3;
+
+    /**
+     * v3 table for {@code @resource} bodies. Kept as one constant so {@link #onCreate} and
+     * {@link #onUpgrade} create the exact same schema incrementally.
+     */
+    private static final String RESOURCES_TABLE_SQL = "CREATE TABLE IF NOT EXISTS resources ("
+            + "script_id TEXT NOT NULL,"
+            + "position INTEGER NOT NULL,"
+            + "name TEXT NOT NULL,"
+            + "url TEXT NOT NULL,"
+            + "code TEXT NOT NULL,"
+            + "PRIMARY KEY (script_id, position)"
+            + ")";
 
     private static final String META_COLUMNS =
             "id, ord, name, version, description, author, namespace, run_at, icon, license, "
@@ -84,6 +97,7 @@ final class ScriptStore extends SQLiteOpenHelper
                 + "code TEXT NOT NULL,"
                 + "PRIMARY KEY (script_id, position)"
                 + ")");
+        db.execSQL(RESOURCES_TABLE_SQL);
         db.execSQL("CREATE TABLE script_values ("
                 + "script_id TEXT NOT NULL,"
                 + "key TEXT NOT NULL,"
@@ -100,6 +114,11 @@ final class ScriptStore extends SQLiteOpenHelper
         // existing 1.1.x install must survive the upgrade to the bundled scripts.
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE scripts ADD COLUMN bundle_hash TEXT");
+        }
+        if (oldVersion < 3) {
+            // v3: @resource bodies get their own additive table; scripts, requires and
+            // script_values keep all existing rows.
+            db.execSQL(RESOURCES_TABLE_SQL);
         }
     }
 
@@ -207,6 +226,36 @@ final class ScriptStore extends SQLiteOpenHelper
         return out;
     }
 
+    /**
+     * Same CursorWindow-safe read for {@code @resource} bodies (name/url are small and are
+     * read normally; each code body is read in chunks in position ASC order).
+     */
+    List<ResourceRow> loadResources(String id) {
+        List<ResourceRow> out = new ArrayList<>();
+        SQLiteDatabase db = getReadableDatabase();
+        List<Object[]> rows = new ArrayList<>();
+        try (Cursor c = db.rawQuery(
+                "SELECT position, name, url, length(code) FROM resources WHERE script_id = ?"
+                        + " ORDER BY position ASC", new String[]{id})) {
+            while (c.moveToNext()) {
+                rows.add(new Object[]{c.getInt(0), c.getString(1), c.getString(2),
+                        c.isNull(3) ? -1L : c.getLong(3)});
+            }
+        }
+        for (Object[] r : rows) {
+            int position = (Integer) r[0];
+            String name = (String) r[1];
+            String url = (String) r[2];
+            long length = (Long) r[3];
+            String code = readChunkedText(db,
+                    "SELECT substr(code, ?, ?) FROM resources"
+                            + " WHERE script_id = ? AND position = ?",
+                    new String[]{id, Integer.toString(position)}, length);
+            out.add(new ResourceRow(name, url, code));
+        }
+        return out;
+    }
+
     /** 256K characters per read keeps every CursorWindow row far below the ~2MB limit. */
     private static final int TEXT_CHUNK_CHARS = 256 * 1024;
 
@@ -305,12 +354,13 @@ final class ScriptStore extends SQLiteOpenHelper
     }
 
     /**
-     * Atomically replaces the installed body + requires for a script and persists its
+     * Atomically replaces the installed body + requires + resources for a script and persists its
      * metadata + bundle fingerprint (1.2.0: called by {@link BuiltinSeeder} only; the
      * source of truth is the APK bundle). The caller carries the {@code enabled} flag and
      * order forward in {@code r}; the separate GM value table is never touched here.
      */
-    public void saveInstalled(ScriptRow r, List<RequireRow> requires) {
+    public void saveInstalled(ScriptRow r, List<RequireRow> requires,
+                              List<ResourceRow> resources) {
         SQLiteDatabase db = getWritableDatabase();
         long now = System.currentTimeMillis();
         db.beginTransaction();
@@ -360,6 +410,16 @@ final class ScriptStore extends SQLiteOpenHelper
                 rv.put("url", requires.get(i).url);
                 rv.put("code", requires.get(i).code);
                 db.insertOrThrow("requires", null, rv);
+            }
+            db.delete("resources", "script_id = ?", new String[]{r.id});
+            for (int i = 0; i < resources.size(); i++) {
+                ContentValues rv = new ContentValues();
+                rv.put("script_id", r.id);
+                rv.put("position", i);
+                rv.put("name", resources.get(i).name);
+                rv.put("url", resources.get(i).url);
+                rv.put("code", resources.get(i).code);
+                db.insertOrThrow("resources", null, rv);
             }
             db.setTransactionSuccessful();
         } finally {

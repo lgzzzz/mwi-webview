@@ -201,7 +201,10 @@ final class GmBridge {
         return arr.toString();
     }
 
-    /** Returns {@code {"code": "...", "requires": [{"url","code"}]}} or {@code {}} when unavailable. */
+    /**
+     * Returns {@code {"code": "...", "requires": [{"url","code"}],
+     * "resources": [{"name","url","code"}]}} or {@code {}} when unavailable.
+     */
     @JavascriptInterface
     public String getScriptBundle(String scriptId) {
         if (!known(scriptId)) {
@@ -264,6 +267,7 @@ final class GmBridge {
             return "{}";
         }
         List<RequireRow> requires = store.loadRequires(scriptId);
+        List<ResourceRow> resources = store.loadResources(scriptId);
         StringBuilder sb = new StringBuilder(code.length() + 1024);
         sb.append("{\"code\":").append(JSONObject.quote(code)).append(",\"requires\":[");
         for (int i = 0; i < requires.size(); i++) {
@@ -272,6 +276,16 @@ final class GmBridge {
             }
             RequireRow q = requires.get(i);
             sb.append("{\"url\":").append(JSONObject.quote(nz(q.url)))
+                    .append(",\"code\":").append(JSONObject.quote(nz(q.code))).append('}');
+        }
+        sb.append("],\"resources\":[");
+        for (int i = 0; i < resources.size(); i++) {
+            if (i > 0) {
+                sb.append(',');
+            }
+            ResourceRow q = resources.get(i);
+            sb.append("{\"name\":").append(JSONObject.quote(nz(q.name)))
+                    .append(",\"url\":").append(JSONObject.quote(nz(q.url)))
                     .append(",\"code\":").append(JSONObject.quote(nz(q.code))).append('}');
         }
         sb.append("]}");

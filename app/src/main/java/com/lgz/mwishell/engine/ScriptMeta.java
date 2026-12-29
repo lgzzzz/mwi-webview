@@ -21,6 +21,7 @@ public final class ScriptMeta {
     public final List<String> grants;
     public final List<String> matches;
     public final List<RequireSpec> requires;
+    public final List<ResourceSpec> resources;
     /** Raw metadata block (from "==UserScript==" through "==/UserScript=="). */
     public final String metaText;
 
@@ -28,7 +29,7 @@ public final class ScriptMeta {
                       String author, String runAt, String updateUrl, String downloadUrl,
                       String icon, String license, String homepage, String supportUrl,
                       List<String> grants, List<String> matches, List<RequireSpec> requires,
-                      String metaText) {
+                      List<ResourceSpec> resources, String metaText) {
         this.name = name;
         this.namespace = namespace;
         this.version = version;
@@ -44,6 +45,7 @@ public final class ScriptMeta {
         this.grants = Collections.unmodifiableList(grants);
         this.matches = Collections.unmodifiableList(matches);
         this.requires = Collections.unmodifiableList(requires);
+        this.resources = Collections.unmodifiableList(resources);
         this.metaText = metaText;
     }
 

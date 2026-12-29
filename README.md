@@ -4,7 +4,8 @@
 
 这是一个个人使用的非官方安卓壳：打开应用就会加载
 `https://www.milkywayidle.com/game?characterId=681769`，切到其他应用或息屏后页面继续运行，
-直到你在应用里明确退出。6 个油猴脚本及其 `@require` 依赖已内置在 APK 中，离线首次启动也能使用。
+直到你在应用里明确退出。6 个油猴脚本及其依赖（`@require` 与 `@resource`）已内置在 APK 中，
+离线首次启动也能使用。
 版本检查只提醒有新版本，不下载正文、不写脚本、不自动升级。脚本管理里可以逐个开关，也可以执行
 脚本注册的菜单命令。应用自身更新需要手动检查：在 **更多 → 检查应用更新** 中确认后下载、校验并
 交给系统安装器安装，不会自动检查或自动安装。每次启动/重载的「启动日志」会在步骤变化时实时上传
@@ -50,7 +51,7 @@ SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 
    把该 APK 传到手机，用文件管理器打开，允许“安装未知应用”后安装；也可以用
    `adb install -r dist/mwi-shell-1.5.0-debug.apk`（已安装版本与待安装包签名一致时）。已安装旧版
    且签名一致时可以直接覆盖安装，数据和登录状态保留。
-2. 首次启动会请求通知权限（Android 13+）。6 个脚本和依赖已经内置在 APK 中，加载层显示
+2. 首次启动会请求通知权限（Android 13+）。6 个脚本、依赖和资源已经内置在 APK 中，加载层显示
    “启动日志”（见下一节），把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
    初始化失败，可以点“重试”再次初始化，或“仍然进入游戏”（脚本可能不可用）。
 3. 页面会进入 Milky Way Idle。未登录时游戏会先回到官网首页，用页面上的 **Login** 登录一次；
@@ -235,25 +236,31 @@ alert / confirm 对话框以及 native 对话框不受影响。
 
 ## 内置脚本
 
-APK 内置 6 个脚本正文和它们的 `@require` 依赖：6 条 `@require` URL 对应 5 份依赖库
-（lz-string 被两个 URL 共用；另外是 Chart.js 4.3.3、chartjs-plugin-zoom 2.0.1、
-hammer 2.0.8、expr-eval 2.0.2）。首次启动时引擎把内置脚本同步写入本地 SQLite，
+APK 内置 6 个脚本正文、它们的 `@require` 依赖和 1 份 `@resource` 资源：6 条 `@require` URL
+对应 5 份依赖库（lz-string 被两个 URL 共用；另外是 Chart.js 4.3.3、chartjs-plugin-zoom 2.0.1、
+hammer 2.0.8、expr-eval 2.0.2）；MWITools 的 `@resource mwiCombat` 对应内置的
+`scripts/resources/mwiCombat.json`（387,249 字节，SHA-256
+`d789231ed3fcb567d9551ddcad66151e8585c8154be5c4cb0161a49051096326`，映射见
+`scripts/resource-map.txt`）。首次启动时引擎把内置脚本、依赖与资源同步写入本地 SQLite，
 **不联网也能用**，不再在首次启动时从来源站下载。
 
 脚本默认全部启用，内置版本和更新来源如下：
 
 | 脚本 | 内置版本 | 更新来源 |
 |---|---:|---|
-| [银河奶牛]食用工具 | 0.515 | `js.nainai.eu.org`（Greasy Fork 499963） |
-| 迷宫胜率计算器 | 1.6.8 | `js.nainai.eu.org`（Greasy Fork 566829） |
+| [银河奶牛]食用工具 | 0.516 | `js.nainai.eu.org`（Greasy Fork 499963） |
+| 迷宫胜率计算器 | 1.6.10 | `js.nainai.eu.org`（Greasy Fork 566829） |
 | 新战斗模拟数据助手 | 1.2.20 | `mwisim.org` |
-| MWITools | 26.4.25（内置修改版） | `js.nainai.eu.org`（Greasy Fork 494467） |
-| Ranged Way Idle | 8.22 | `js.nainai.eu.org`（Greasy Fork 535671） |
-| Sunny's MWI 增强 | 2.0.19 | `js.nainai.eu.org`（Greasy Fork 577171） |
+| MWITools | 26.4.28（内置修改版） | `js.nainai.eu.org`（Greasy Fork 494467） |
+| Ranged Way Idle | 8.23 | `js.nainai.eu.org`（Greasy Fork 535671） |
+| Sunny's MWI 增强 | 2.0.21 | `js.nainai.eu.org`（Greasy Fork 577171） |
 
-从旧版升级时，如果内置脚本及其依赖的内容指纹（`bundle_hash`）变了，新内置的正文会覆盖已安装
-的脚本；未变化的脚本不重写。**启用开关、脚本顺序，以及 GM 存储、购物车、战斗历史等本地数据
-都会保留**。因此脚本要更新，只能安装带新版内置脚本的新 APK；应用内不会下载或替换脚本。
+本次更新时 `mwisim.org` 源站不可达（Cloudflare 522），新战斗模拟数据助手未升级，保留 1.2.20。
+
+从旧版升级时，如果内置脚本、`@require` 依赖或 `@resource` 资源的内容指纹（`bundle_hash`）变了，
+新内置的正文会覆盖已安装的脚本；未变化的脚本不重写。**启用开关、脚本顺序，以及 GM 存储、购物车、
+战斗历史等本地数据都会保留**。因此脚本要更新，只能安装带新版内置脚本的新 APK；应用内不会下载或
+替换脚本。
 完整的 `@updateURL` 目录和实现见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。应用不会替用户停用它，脚本管理顶部
@@ -267,8 +274,8 @@ Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。
 启动（页面加载中不触发），回到前台时若页面正在加载也跳过，手动与周期检查不受影响。
 
 检查只向 6 个来源请求 metadata 并比较版本号，6 个请求并行发出，单请求总超时 8 秒、整轮最多
-10 秒；超时或失败只把对应脚本记入失败，不影响其他脚本。检查**不下载脚本正文或 `@require`，
-不写脚本，不自动升级**。如果远端有更新：
+10 秒；超时或失败只把对应脚本记入失败，不影响其他脚本。检查**不下载脚本正文、`@require` 或
+`@resource`，不写脚本，不自动升级**。如果远端有更新：
 
 - 发系统通知（渠道 `mwi_updates`，ID 1002）：标题“发现脚本新版本”，正文列出有新版本的
   脚本；通知没有“重新载入”之类的 action，点击只打开应用，不会 reload 页面。
@@ -280,7 +287,9 @@ Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。
 
 ## MWITools 内置优化
 
-内置的 MWITools 仍声明 26.4.25，但包含针对本应用的界面和归因修改：
+内置的 MWITools 版本号为 26.4.28（内置修改版），包含针对本应用的界面和归因修改；上游 26.4.28
+新增的“增伤归因”（damage-credit）与战斗能力快照（`@resource mwiCombat` / `GM_getResourceText`）
+也原样保留：
 
 - **DPS 入口**：从固定在页面角落的悬浮按钮改为战斗 tab 栏“出警 / 分赃”旁边的便签卡 **DPS**；
   点它开关 DPS 浮窗，切回战斗页时浮窗会自动重新注入。旧的 `#kikimeter-tab-btn` 已移除。
@@ -460,11 +469,12 @@ API 35 模拟器，2026-12-29），详见 [docs/releases/1.5.0.md](docs/releases
 
 **构建 / 自动测试与静态校验（1.4.1 历史产物）**：
 
-- `tools/build.sh test` 通过（当前工作区）：JUnit **157** 项（1.4.1 交付时 119 项 + 主分支启动
-  边界/并行版本检查 9 项 + 启动日志上传 26 项 + 合并整合 `resetStep` 监听测试 3 项；其中
-  `com.lgz.mwishell.update` 55 项；1 项可选在线源检查跳过）+ Node bootstrap **19** 项（17 项
-  通过，2 项可选跳过）+ server Python **39** 项。1.4.1 交付时（其中 JUnit 119 项）独立审查以
-  `--rerun-tasks` 复核结果一致，未发现阻断 / 高 / 中问题。
+- `tools/build.sh test` 通过（当前工作区）：JUnit **165** 项（1.4.1 交付时 119 项 + 主分支启动
+  边界/并行版本检查 9 项 + 启动日志上传 26 项 + 合并整合 `resetStep` 监听测试 3 项 + 内置脚本
+  `@resource` 支持 8 项；其中 `com.lgz.mwishell.update` 55 项；`/private/tmp/mwi-source` 存在时
+  0 跳过，缺失时 1 项可选在线源检查跳过）+ Node bootstrap **21** 项（含 2 项可选在线源用例；
+  `/private/tmp/mwi-source` 缺失时 19 项通过、2 项跳过）+ server Python **39** 项。1.4.1 交付时
+  （其中 JUnit 119 项）独立审查以 `--rerun-tasks` 复核结果一致，未发现阻断 / 高 / 中问题。
 - `tools/build.sh release` 通过，生成并签名 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）：`apksigner verify` 为 v2
   签名，证书 SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`；
@@ -507,7 +517,8 @@ G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全�
 WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
 
 ```sh
-tools/build.sh test   # JUnit 157 + Node bootstrap 19 + server Python 39（1 项 JUnit / 2 项 Node 可选跳过）
+tools/build.sh test   # JUnit 165 + Node bootstrap 21 + server Python 39
+                      # /private/tmp/mwi-source 存在时 0 跳过；缺失时 1 项 JUnit / 2 项 Node 可选跳过
 ```
 
 1.3.0 历史未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
@@ -550,8 +561,9 @@ tools/build.sh release   # 需恢复签名材料；1.5.0 release 本次未构建
 是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、metadata 版本检查（`MetaUpdateChecker`）、
 GM 兼容层和注入；`.../update/` 是应用自更新（清单解析与校验、同源与版本判定、SHA-256、下载器、
 APK 安装前校验、`AppUpdateController` 状态机）；`.../startuplog/` 是启动日志实时上传
-（`StartupLogUploader`、`StartupLogJson`）；`app/src/main/assets/scripts/` 是 6 个内置脚本、5 份 `@require` 依赖和
-`require-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在
+（`StartupLogUploader`、`StartupLogJson`）；`app/src/main/assets/scripts/` 是 6 个内置脚本、
+5 份 `@require` 依赖、1 份 `@resource` 资源（`resources/mwiCombat.json`）、`require-map.txt` 与
+`resource-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在
 `app/src/test/`。
 
 仓库结构：`docs/` 存放架构、构建、签名、模拟器、测试、DPS 归因、设计稿与 QA 文档（索引见

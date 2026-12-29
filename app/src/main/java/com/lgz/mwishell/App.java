@@ -363,7 +363,7 @@ public final class App extends Application {
 
     /**
      * Builds the readable reminder text for the available updates, e.g.
-     * {@code "MWITools 26.4.25 → 26.4.26、Sunny's MWI 增强 2.0.19 → 2.0.20"}.
+     * {@code "MWITools 26.4.28 → 26.5.0、Sunny's MWI 增强 2.0.21 → 2.1.0"}.
      */
     public String describeAvailableUpdates(List<AvailableUpdate> updates) {
         if (updates == null || updates.isEmpty()) {

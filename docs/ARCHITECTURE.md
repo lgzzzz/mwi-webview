@@ -7,8 +7,8 @@
 - 启动后直接打开固定地址
   `https://www.milkywayidle.com/game?characterId=681769`。
 - 应用切到后台后，页面与 WebView 保持运行，直到用户明确退出。
-- 6 个油猴脚本正文和 `@require` 依赖内置在 APK 的 `assets/scripts/` 中，首次启动离线写入
-  SQLite；版本检查只比较远端 metadata 并提醒，不下载正文、不写脚本、不自动升级。
+- 6 个油猴脚本正文、`@require` 依赖和 `@resource` 资源内置在 APK 的 `assets/scripts/` 中，
+  首次启动离线写入 SQLite；版本检查只比较远端 metadata 并提醒，不下载正文、不写脚本、不自动升级。
 - 提供开启/停用脚本、检查脚本版本、重新加载、脚本菜单、保活状态、顶部/底部安全区、下拉触发区等入口。
 - 应用自身更新：**更多 → 检查应用更新** 手动检查远端清单，用户确认后下载并校验 APK，再交给
   系统安装器安装；不自动检查、不自动安装。
@@ -63,9 +63,19 @@
   `expr-eval-2.0.2`、`hammer-2.0.8`、`lz-string-1.5.0`；
 - `require-map.txt`：每行 `@require URL<TAB>asset 相对路径`，`#` 开头为注释。6 条 URL 映射到
   5 份正文：两处 lz-string URL 共用 `requires/lz-string-1.5.0/lz-string.min.js`。
+- `resources/`：`@resource` 正文；当前 1 份 `resources/mwiCombat.json`（387,249 B，SHA-256
+  `d789231ed3fcb567d9551ddcad66151e8585c8154be5c4cb0161a49051096326`，Base64
+  `14kjHtP8tWfZVR3crWYVHoWFyBVL5cTLAWGkkFEJYyY=`，与 MWITools 头部的 `@resource` 声明一致）；
+- `resource-map.txt`：与 `require-map.txt` 同格式，每行 `@resource URL<TAB>asset 相对路径`，`#`
+  开头为注释；URL 键是 `@resource` URL 去掉末尾 `#sha256-...` 片段后的值（解析器已剥离）。当前
+  1 条映射：
+  `https://raw.githubusercontent.com/YangLeda/Userscripts-For-MilkyWayIdle/60e0b844c41ce6a03a589d00d62bfbf00db55ab7/src/features/combat-power/snapshot.json`
+  → `scripts/resources/mwiCombat.json`。
 
-内置版本：食用工具 0.515、迷宫 1.6.8、新战斗 1.2.20、MWITools 26.4.25（内置修改版）、
-Ranged Way Idle 8.22、Sunny's MWI 增强 2.0.19。
+内置版本：食用工具 0.516、迷宫 1.6.10、新战斗 1.2.20、MWITools 26.4.28（内置修改版）、
+Ranged Way Idle 8.23、Sunny's MWI 增强 2.0.21。`combat-bridge` 本次未升级（mwisim.org 源站
+当前不可达，保留 1.2.20）。MWITools 26.4.28 头部声明 `@grant GM_getResourceText` 与
+`@resource mwiCombat`。
 
 `ScriptCatalog.SOURCES` 保留 6 个来源的展示信息与 URL，供 `MetaUpdateChecker` 查 metadata；
 `downloadUrl` 只做字段兼容，从不请求。`updateUrl` 用于版本检查（metadata .meta.js，或
@@ -74,12 +84,12 @@ Ranged Way Idle 8.22、Sunny's MWI 增强 2.0.19。
 
 | id | 名称 | 内置版本 | updateUrl（仅 metadata） |
 |---|---|---:|---|
-| `edible` | [银河奶牛]食用工具 | 0.515 | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/499963/%5B%E9%93%B6%E6%B2%B3%E5%A5%B6%E7%89%9B%5D%E9%A3%9F%E7%94%A8%E5%B7%A5%E5%85%B7.meta.js |
-| `labyrinth` | 迷宫胜率计算器 | 1.6.8 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/566829/%E8%BF%B7%E5%AE%AB%E8%83%9C%E7%8E%87%E8%AE%A1%E7%AE%97%E5%99%A8.meta.js |
+| `edible` | [银河奶牛]食用工具 | 0.516 | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/499963/%5B%E9%93%B6%E6%B2%B3%E5%A5%B6%E7%89%9B%5D%E9%A3%9F%E7%94%A8%E5%B7%A5%E5%85%B7.meta.js |
+| `labyrinth` | 迷宫胜率计算器 | 1.6.10 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/566829/%E8%BF%B7%E5%AE%AB%E8%83%9C%E7%8E%87%E8%AE%A1%E7%AE%97%E5%99%A8.meta.js |
 | `combat-bridge` | 新战斗模拟数据助手 | 1.2.20 | https://mwisim.org/scripts/combat-data-bridge.user.js |
-| `mwitools` | MWITools | 26.4.25（内置修改版） | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/494467/MWITools.meta.js |
-| `ranged` | Ranged Way Idle | 8.22 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/535671/Ranged%20Way%20Idle.meta.js |
-| `sunny` | Sunny's MWI 增强 | 2.0.19 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/577171/Sunny%27s%20MWI%20%E5%A2%9E%E5%BC%BA.meta.js |
+| `mwitools` | MWITools | 26.4.28（内置修改版） | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/494467/MWITools.meta.js |
+| `ranged` | Ranged Way Idle | 8.23 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/535671/Ranged%20Way%20Idle.meta.js |
+| `sunny` | Sunny's MWI 增强 | 2.0.21 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/577171/Sunny%27s%20MWI%20%E5%A2%9E%E5%BC%BA.meta.js |
 
 Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI 必须展示这条提示，
 但**不要擅自替用户关闭**任何一个脚本，默认 6 个都启用。
@@ -88,21 +98,37 @@ Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI �
 
 - **seed**：`BuiltinSeeder.seed(ScriptCatalog.SOURCES, assets, store)` 由 `UserscriptEngine`
   在构造时同步调用（`seedBuiltins()`），发生在 `install()` / `loadUrl` 之前。逐个读取 asset、
-  `MetaParser.parse` 文件头、按 `require-map.txt` 取每个 `@require` 正文；`@require` 带
-  `#sha256-...` 时先用 `HashUtil.verifySha256Base64` 校验，缺 asset 或校验失败记入 `errors`。
-  全程离线。
-- **bundle 指纹**：`BuiltinSeeder.bundleHash(code, requires)` 对固定前缀
-  `mwi-builtin-bundle-v1\n`、脚本 code 和每个 require 的 url/code 做 SHA-256（Base64），
-  写入 `scripts.bundle_hash`。该 id 已 `installed` 且指纹相同 → 不写；首次安装或指纹变化 →
-  写 `code`/meta/`requires`，并沿用原有的 `enabled` 与 `ord`。`script_values` 表从不删除，
-  GM 存储、购物车、战斗历史因此保留；新装脚本 `enabled` 默认 1。
-- **数据库**：`ScriptStore.DB_VERSION = 2`；v1→v2 只执行
-  `ALTER TABLE scripts ADD COLUMN bundle_hash TEXT`，保留 `enabled`、`ord` 和 `script_values`。
-- **大文本读取**：`ScriptStore.loadCode(id)` / `loadRequires(id)` 先用 `length()` 取长度，
-  再以 `substr()` 每次读 256K 字符拼接，避免 `SELECT code` 整行超过 Android CursorWindow
-  （约 2MB）触发 `SQLiteBlobTooBigException`。内置 MWITools 为 2,104,117 B，必须走分块读取。
-- **失败**：`seedBuiltins()` 返回是否六个都装好，错误摘要由 `getSeedError()` 提供；
-  `hasInstalledScripts()` 看是否已有安装成功的脚本。runtime 用这两个接口显示初始化失败并
+  `MetaParser.parse` 文件头、按 `require-map.txt` 取每个 `@require` 正文、按 `resource-map.txt`
+  取每个 `@resource` 正文；`@require` / `@resource` 带 `#sha256-...` 时先用
+  `HashUtil.verifySha256Base64` 校验。读取 `require-map.txt` / `resource-map.txt` 失败分别记
+  `require-map: ...` / `resource-map: ...` 并终止（不 seed 任何脚本）。单个脚本的问题记入
+  `errors` 并跳过该脚本：缺映射或 asset（`未内置 @require: <url>` /
+  `未内置 @resource: <name> <url>`）、哈希不符（`@require SHA-256 校验失败: <url>` /
+  `@resource SHA-256 校验失败: <name>`）；该脚本不调用 `saveInstalled`，旧脚本行与旧
+  `requires`/`resources` 保持不变，其余脚本照常 seed。全程离线。
+- **bundle 指纹**：`BuiltinSeeder.bundleHash(code, requires, resources)` 对固定前缀
+  `mwi-builtin-bundle-v1\n`、脚本 code 和每个 require 的 url/code 做 SHA-256（Base64）；当
+  `resources` 非空时追加段前缀 `mwi-builtin-resources-v1\n`，每个 resource 按 `0x04` + name +
+  `0x05` + url + `0x06` + code + `0x07` 写入（require 段为 `0x01` + url + `0x02` + code +
+  `0x03`）。无 `@resource` 的脚本输出与旧两参算法逐字节一致，因此不会因本次资源支持而重写。
+  结果写入 `scripts.bundle_hash`。该 id 已 `installed` 且指纹相同 → 不写；首次安装或指纹变化 →
+  写 `code`/meta/`requires`/`resources`，并沿用原有的 `enabled` 与 `ord`。`saveInstalled(row,
+  requires, resources)` 在同一事务内更新 `scripts` 行，删除并重写该脚本的 `requires` 与
+  `resources`（按列表顺序写 `position` 0..n-1）；`script_values` 表从不删除，GM 存储、购物车、
+  战斗历史因此保留；新装脚本 `enabled` 默认 1。
+- **数据库**：`ScriptStore.DB_VERSION = 3`。`onCreate` 与 `onUpgrade` 共用 `RESOURCES_TABLE_SQL`：
+  `CREATE TABLE IF NOT EXISTS resources (script_id TEXT NOT NULL, position INTEGER NOT NULL,
+  name TEXT NOT NULL, url TEXT NOT NULL, code TEXT NOT NULL, PRIMARY KEY (script_id, position))`。
+  迁移纯增量：v1→v2 只执行 `ALTER TABLE scripts ADD COLUMN bundle_hash TEXT`；v2→v3 只执行
+  `CREATE TABLE IF NOT EXISTS resources ...`；不 DROP、不删行、不重建 `scripts` / `requires` /
+  `script_values`，已有数据（启用状态、顺序和 GM 存储）全部保留。
+- **大文本读取**：`ScriptStore.loadCode(id)` / `loadRequires(id)` / `loadResources(id)` 先用
+  `length()` 取长度，再以 `substr()` 每次读 256K 字符拼接，避免 `SELECT code` 整行超过 Android
+  CursorWindow（约 2MB）触发 `SQLiteBlobTooBigException`。内置 MWITools 为 2,079,868 B，必须走
+  分块读取；`loadResources` 先按 `position ASC` 读 `length(code)`，再分块读每个资源正文。
+- **失败**：`seedBuiltins()` 返回是否六个都装好，错误摘要由 `getSeedError()` 提供（按
+  `id: reason` 记录）；`hasInstalledScripts()` 看是否已有安装成功的脚本。单个脚本的
+  `@require`/`@resource` 失败不会删除它已安装的旧行。runtime 用这两个接口显示初始化失败并
   提供“重试 / 仍然进入游戏”；不会改成联网下载。
 - **bundle 缓存与预热**：`GmBridge.getScriptBundle` 按 `scriptId` 缓存最终 JSON
   （`ConcurrentHashMap`）；每次失效递增 generation（`AtomicLong`）并清空缓存，构建期间若 generation
@@ -112,7 +138,10 @@ Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI �
   document-body → document-end → document-idle 稳定排序（同组保持目录顺序），单线程 daemon
   `mwi-bundle-prefetch` 逐个预热，每个脚本前检查 `closed`，异常只记日志；seed 失败/异常、`setEnabled`
   （清缓存后重新预热）、`shutdown`/`close` 都会使缓存失效。`getScriptBundle` 的
-  `@JavascriptInterface` 签名、返回格式和 bootstrap 的 prepare→getScriptBundle→start→ok 顺序不变。
+  `@JavascriptInterface` 签名和 bootstrap 的 prepare→getScriptBundle→start→ok 顺序不变；返回的
+  bundle JSON（`GmBridge.buildScriptBundle` 读取 `store.loadResources(scriptId)`）新增
+  `"resources":[{"name","url","code"}]`（无资源脚本为 `[]`，所有字符串经 `JSONObject.quote`
+  转义），缓存、generation 失效与预热逻辑不变。
 - **版本检查（并行 + deadline）**：`UserscriptEngine.refresh(true)` 调用
   `MetaUpdateChecker.check(checkUpdates, store, fetcher, executor, deadlineMs)`。每个已安装脚本的
   fetch + parse + 版本比较 + follow update/download URL 计算各自作为 `FutureTask` 提交到共享的
@@ -506,14 +535,30 @@ public final class UserscriptEngine {
   `GM_addValueChangeListener` 都需要；批量路径要能处理最多 4096 个 key。
 - `GM_addStyle` 要在 document-start 也安全；`GM_registerMenuCommand`/unregister 要工作；
   `GM_openInTab` 交系统浏览器；`GM_notification` 走系统通知。
-- @require 的 `#sha256-...` 是 SHA-256 的 Base64；校验不通过不得安装脚本。
+- `@resource <name> <url>[#sha256-<base64>]` 由 `MetaParser.parseResource` 解析为
+  `ScriptMeta.resources`（`ResourceSpec{name, url, sha256Base64, raw}`，URL 已剥离 hash 片段；
+  同名只保留第一次声明）；缺 name 或 URL 视为文件头解析失败。
+- 脚本 bundle 的 `resources` 由 bootstrap 的 `createGm(sid, info, resources)` 构建为 per-script
+  `name -> text` 映射（`Object.create(null)`）：legacy `GM_getResourceText(name)` 同步返回字符串，
+  未声明/缺失/空参数返回 `null`；`GM.getResourceText(name)` 是 resolve 字符串或 `null` 的 Promise。
+  `GRANT_PARAMS` 含 `GM_getResourceText`（位于 `GM_setClipboard` 与 `unsafeWindow` 之间），
+  direct `eval("GM_getResourceText")` 可取到；`globalThis` 代理按 `Object.keys(gmApi)` 暴露，
+  真实 `window` 不被污染，`unsafeWindow.GM_getResourceText` 为 `undefined`。资源正文随脚本
+  bundle 从本地 SQLite 读取，不联网；无资源脚本取到 `null` 但函数存在；多个脚本只看到各自
+  bundle 的资源。
+- `@require` / `@resource` 的 `#sha256-...` 是 SHA-256 的 Base64；seed 校验不通过不得安装脚本。
 
 ## 内置 MWITools 修改与 DPS 归因
 
-`app/src/main/assets/scripts/mwitools.user.js` 是上游 MWITools 26.4.25 加本应用的内置修改，
-版本号仍声明 26.4.25；文件 2,104,117 B，SHA-256
-`98520cf08a1ea603daaab5280630a5ffe85d28edd99a258fc174abf0832aac04`。上游发布新版后要把这些
-修改重放到新版并替换 asset；修改集中在 UI 与 DPS 归因，不新增源码文件。
+`app/src/main/assets/scripts/mwitools.user.js` 是上游 MWITools 26.4.28 加本应用的内置修改，
+版本号声明 26.4.28；文件 2,079,868 B，SHA-256
+`360dc8e68672f8cf9a5b771402886e8fc865b94a7fb8d4bff3a03e6c731c7b7a`（上游 26.4.28 原始文件
+2,072,167 B，内置修改净增约 7,701 B）。本次从内置 26.4.25 移植：57 个内置补丁 hunk 逐项重放；
+上游 26.4.25→26.4.28 对 DoT / parry 归因核心（`scheduledDot*`、`consumeScheduledDotHits`、
+`processGuildBattleUpdated`、`processBattleUpdated` 的归因段、`learn*ReflectionState` 与各 reset）
+没有语义变化，新增的 damage-credit / party 接线与“增伤归因”UI 与内置修改合并保留。上游发布新版后
+要把这些修改重放到新版并替换 asset；修改集中在 UI 与 DPS 归因，不新增源码文件。头部保留上游
+26.4.28 的 `@downloadURL` / `@updateURL`、`@grant GM_getResourceText` 与 `@resource mwiCombat`。
 
 主要修改点：
 
@@ -530,8 +575,15 @@ public final class UserscriptEngine {
   `playerParryChance` / `guildParryChance` / `guildDotCasts` 在 reset 点清空；DoT 命中
   `dot:/abilities/maim`，parry 命中 `parry`。完整规则见
   [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md)。
+- 上游 26.4.28 新增内容保留：`damageCredit` 设置与“增伤归因”开关、`creditRanking` 与 credit
+  行/过滤、`30-history` 的 `combatId` 字段、`destroy` 的 `resetCredit()`，以及 combat-power 的
+  `mwiCombat` 快照（通过 `@resource` + `GM_getResourceText` 读取，正文不内联进脚本）。
 
-测试与限制：合成 harness（S1–S15、G1–G6）验证过归因规则；**未登录真实游戏战斗验证**。
+测试与限制：合成 harness（S1–S15、G1–G6）验证过归因规则；本轮 26.4.28 移植做了 `node --check`
+语法检查、模块 token 级差异核对（相对上游 26.4.28 仅 6 个预期模块不同）与关键字符串/函数存在性
+核对，并用 stub 验证 `teamBreakdown`；当前环境未找到合成 harness 脚本，未针对 26.4.28 重跑
+S1–S15 / G1–G6（归因核心与内置 26.4.25 为同一套实现，仅叠加 26.4.28 的 credit/party 接线），
+建议后续用最终 asset 重跑 harness。**未登录真实游戏战斗验证**。
 pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得性、同帧 DoT + parry 不能
 精确拆分等边界详见 docs。保留的老行为：同帧直接动作/反射优先，可能过归因。合成 harness
 不随 APK 发布。
@@ -549,12 +601,14 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
   **FAIL** 历史（`docs/releases/1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
   各自 `docs/releases/<版本>.md`。报告必须包含实测证据和残余风险。
-- 自动测试：JUnit 157 项（1.4.1 的 119 项 + 主分支启动边界/并行版本检查 9 项 + 1.5.0 启动日志
-  上传 26 项 + 合并整合新增 `resetStep` 监听测试 3 项；1 项可选在线源检查跳过；`tools/build.sh
-  test`）+ Node bootstrap 19 项（17 项通过，2 项可选跳过；其中 `StartupTraceTest` 21 项、
-  `StartupTraceListenerTest` 10 项、`MetaUpdateCheckerTest` 16 项、`StartupLogJsonTest` 9 项、
-  `StartupLogUploaderTest` 10 项）+ server Python 39 项（`server/tests`，有 python3 时由
-  `tools/build.sh test` 运行）。
+- 自动测试：JUnit 165 项（1.4.1 的 119 项 + 主分支启动边界/并行版本检查 9 项 + 1.5.0 启动日志
+  上传 26 项 + 合并整合新增 `resetStep` 监听测试 3 项 + 内置脚本 `@resource` 支持新增 8 项：
+  `BuiltinSeederTest` 8→11、`MetaParserTest` 8→11、`ScriptStoreMigrationGuardTest` 2→3、
+  `CursorWindowChunkingGuardTest` 4→5；其中 `StartupTraceTest` 21 项、`StartupTraceListenerTest`
+  10 项、`MetaUpdateCheckerTest` 16 项、`StartupLogJsonTest` 9 项、`StartupLogUploaderTest` 10 项；
+  `/private/tmp/mwi-source` 存在时 0 跳过，缺失时 1 项可选在线源检查跳过；`tools/build.sh test`）
+  + Node bootstrap 21 项（含 2 项可选在线源用例；`/private/tmp/mwi-source` 缺失时 19 项通过、
+  2 项跳过）+ server Python 39 项（`server/tests`，有 python3 时由 `tools/build.sh test` 运行）。
   1.5.0 未构建 release（工作树缺少 release 签名材料），验收使用 `tools/build.sh debug` 产出的
   最终 `dist/mwi-shell-1.5.0-debug.apk`（versionCode 17，10,079,021 B，SHA-256
   `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名）；

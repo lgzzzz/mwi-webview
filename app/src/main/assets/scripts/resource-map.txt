@@ -1,0 +1,4 @@
+# Built-in @resource URL -> asset path map (one URL<TAB>path per line).
+# Used by BuiltinSeeder: asset paths are relative to app/src/main/assets/.
+# The URL key is the @resource URL without its optional #sha256-... fragment.
+https://raw.githubusercontent.com/YangLeda/Userscripts-For-MilkyWayIdle/60e0b844c41ce6a03a589d00d62bfbf00db55ab7/src/features/combat-power/snapshot.json	scripts/resources/mwiCombat.json

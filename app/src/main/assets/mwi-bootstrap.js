@@ -367,8 +367,27 @@
 
   // ---------------------------------------------------------------- per-script GM API
 
-  function createGm(sid, info) {
+  function createGm(sid, info, resources) {
     var script = info || {};
+    // @resource bodies travel in the script bundle as name -> text (already offline in
+    // the store); each script only sees its own resources.
+    var resourceTexts = Object.create(null);
+    if (resources && resources.length) {
+      for (var ri = 0; ri < resources.length; ri++) {
+        var res = resources[ri];
+        if (res && res.name !== undefined && res.name !== null) {
+          resourceTexts[String(res.name)] = typeof res.code === 'string' ? res.code : '';
+        }
+      }
+    }
+
+    function getResourceText(name) {
+      if (name === undefined || name === null) {
+        return null;
+      }
+      var key = String(name);
+      return key in resourceTexts ? resourceTexts[key] : null;
+    }
 
     function getValue(key, dflt) {
       var raw = host.gmGetValue(sid, String(key));
@@ -859,6 +878,9 @@
       getValues: function (keys) {
         return resolved(getValues(keys));
       },
+      getResourceText: function (name) {
+        return resolved(getResourceText(name));
+      },
       setValues: function (values) {
         setValues(values);
         return resolved();
@@ -906,6 +928,7 @@
       GM_deleteValue: deleteValue,
       GM_listValues: listValues,
       GM_getValues: getValues,
+      GM_getResourceText: getResourceText,
       GM_setValues: setValues,
       GM_deleteValues: deleteValues,
       GM_addValueChangeListener: addValueChangeListener,
@@ -1070,7 +1093,7 @@
     'GM_getValues', 'GM_setValues', 'GM_deleteValues', 'GM_addValueChangeListener',
     'GM_removeValueChangeListener', 'GM_addStyle', 'GM_xmlhttpRequest', 'GM_notification',
     'GM_registerMenuCommand', 'GM_unregisterMenuCommand', 'GM_openInTab', 'GM_setClipboard',
-    'unsafeWindow'
+    'GM_getResourceText', 'unsafeWindow'
   ];
   var PARAM_NAMES = GRANT_PARAMS.concat(['globalThis', 'window', 'self']);
 
@@ -1088,7 +1111,7 @@
       logEvent(sid, 'missing-bundle', '');
       return;
     }
-    var gm = createGm(sid, info);
+    var gm = createGm(sid, info, bundle.resources || []);
     var proxy = makeGlobalProxy(gm);
     var body = '';
     var reqs = bundle.requires || [];

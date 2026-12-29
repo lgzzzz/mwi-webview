@@ -30,6 +30,8 @@ public class MetaParserTest {
                 + "// @grant        GM_setValue\n"
                 + "// @require      https://cdn.example.test/lib.js#sha256-" + SHA + "\n"
                 + "// @require      https://cdn.example.test/plain.js\n"
+                + "// @resource     mwiCombat https://cdn.example.test/snapshot.json#sha256-" + SHA + "\n"
+                + "// @resource     plainResource https://cdn.example.test/plain.txt\n"
                 + "// @updateURL    https://example.test/demo.meta.js\n"
                 + "// @downloadURL  https://example.test/demo.user.js\n"
                 + "// ==/UserScript==\n"
@@ -67,6 +69,69 @@ public class MetaParserTest {
         RequireSpec plain = m.requires.get(1);
         assertEquals("https://cdn.example.test/plain.js", plain.url);
         assertNull(plain.sha256Base64);
+    }
+
+    @Test
+    public void parsesResourcesWithAndWithoutSha256() {
+        ScriptMeta m = MetaParser.parse(sampleHeader());
+        assertEquals(2, m.resources.size());
+
+        ResourceSpec withHash = m.resources.get(0);
+        assertEquals("mwiCombat", withHash.name);
+        assertEquals("https://cdn.example.test/snapshot.json", withHash.url);
+        assertEquals(SHA, withHash.sha256Base64);
+        assertEquals("mwiCombat https://cdn.example.test/snapshot.json#sha256-" + SHA,
+                withHash.raw);
+
+        ResourceSpec plain = m.resources.get(1);
+        assertEquals("plainResource", plain.name);
+        assertEquals("https://cdn.example.test/plain.txt", plain.url);
+        assertNull(plain.sha256Base64);
+    }
+
+    @Test
+    public void resourceSpecSupportsSpaceSeparatedHashAndRejectsMissingParts() {
+        ResourceSpec a = MetaParser.parseResource("mwiCombat https://x.test/a.json#sha256-" + SHA);
+        assertEquals("mwiCombat", a.name);
+        assertEquals("https://x.test/a.json", a.url);
+        assertEquals(SHA, a.sha256Base64);
+
+        ResourceSpec b = MetaParser.parseResource("  res  https://x.test/b.json #SHA256-" + SHA);
+        assertEquals("res", b.name);
+        assertEquals("https://x.test/b.json", b.url);
+        assertEquals(SHA, b.sha256Base64);
+
+        ResourceSpec c = MetaParser.parseResource("res https://x.test/c.json");
+        assertEquals("https://x.test/c.json", c.url);
+        assertNull(c.sha256Base64);
+
+        try {
+            MetaParser.parseResource("https://x.test/no-name.json");
+            fail("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("@resource"));
+        }
+        try {
+            MetaParser.parseResource("name-only");
+            fail("expected IllegalArgumentException");
+        } catch (IllegalArgumentException expected) {
+            assertTrue(expected.getMessage().contains("@resource"));
+        }
+    }
+
+    @Test
+    public void duplicateResourceNameKeepsFirstDeclaration() {
+        String header = "// ==UserScript==\n"
+                + "// @name R\n// @version 1\n"
+                + "// @resource first https://x.test/first.json\n"
+                + "// @resource second https://x.test/second.json\n"
+                + "// @resource first https://x.test/duplicate.json\n"
+                + "// ==/UserScript==\n";
+        ScriptMeta m = MetaParser.parse(header);
+        assertEquals(2, m.resources.size());
+        assertEquals("first", m.resources.get(0).name);
+        assertEquals("https://x.test/first.json", m.resources.get(0).url);
+        assertEquals("second", m.resources.get(1).name);
     }
 
     @Test

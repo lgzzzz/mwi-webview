@@ -10,14 +10,14 @@ public class VersionComparatorTest {
 
     @Test
     public void comparesNumericSegmentsNumerically() {
-        assertTrue(VersionComparator.compare("0.515", "0.513") > 0);
-        assertTrue(VersionComparator.compare("0.513", "0.515") < 0);
-        assertTrue(VersionComparator.compare("26.4.25", "26.4.9") > 0);
+        assertTrue(VersionComparator.compare("0.516", "0.515") > 0);
+        assertTrue(VersionComparator.compare("0.515", "0.516") < 0);
+        assertTrue(VersionComparator.compare("26.4.28", "26.4.9") > 0);
         assertTrue(VersionComparator.compare("1.2.20", "1.2.2") > 0);
-        assertTrue(VersionComparator.compare("8.22", "8.9") > 0);
-        assertTrue(VersionComparator.compare("2.0.19", "2.0.18") > 0);
-        assertTrue(VersionComparator.compare("1.6.8", "1.6.0") > 0);
-        assertEquals(0, VersionComparator.compare("0.515", "0.515"));
+        assertTrue(VersionComparator.compare("8.23", "8.9") > 0);
+        assertTrue(VersionComparator.compare("2.0.21", "2.0.20") > 0);
+        assertTrue(VersionComparator.compare("1.6.10", "1.6.9") > 0);
+        assertEquals(0, VersionComparator.compare("0.516", "0.516"));
     }
 
     @Test
@@ -46,8 +46,8 @@ public class VersionComparatorTest {
 
     @Test
     public void isNewerMatchesCompare() {
-        assertTrue(VersionComparator.isNewer("0.515", "0.513"));
-        assertFalse(VersionComparator.isNewer("0.515", "0.515"));
-        assertFalse(VersionComparator.isNewer("26.4.9", "26.4.25"));
+        assertTrue(VersionComparator.isNewer("0.516", "0.515"));
+        assertFalse(VersionComparator.isNewer("0.516", "0.516"));
+        assertFalse(VersionComparator.isNewer("26.4.9", "26.4.28"));
     }
 }

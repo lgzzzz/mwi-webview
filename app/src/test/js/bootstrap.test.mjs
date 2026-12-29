@@ -271,7 +271,10 @@ function makePage(opts = {}) {
   page.setScripts = (scripts) => {
     host.index = scripts.map((s) => makeEntry(s.id, s));
     host.bundles = new Map(
-      scripts.map((s) => [s.id, { code: s.code || '', requires: s.requires || [] }]),
+      scripts.map((s) => [
+        s.id,
+        { code: s.code || '', requires: s.requires || [], resources: s.resources || [] },
+      ]),
     );
   };
 
@@ -670,6 +673,117 @@ test('@require code shares the wrapper scope, is newline/semicolon separated, an
   assert.equal(r.evalGrant, 'function');
 });
 
+test('GM_getResourceText exposes only that script bundle resources (sync + GM Promise)', async () => {
+  const json = '{\n  "version": 1,\n  "name": "血刃斩",\n  "quote": "a\\"b",\n  "slash": "c\\\\d"\n}\n';
+  const big = 'x'.repeat(300000);
+  const page = makePage();
+  page.setScripts([
+    {
+      id: 'res-a',
+      runAt: 'document-start',
+      resources: [
+        { name: 'mwiCombat', url: 'https://example.test/snapshot.json', code: json },
+        { name: 'big', url: 'https://example.test/big.txt', code: big },
+      ],
+      code: `
+        window.__res = {
+          type: typeof GM_getResourceText,
+          text: GM_getResourceText('mwiCombat'),
+          bigLength: GM_getResourceText('big').length,
+          bigTail: GM_getResourceText('big').slice(-4),
+          missing: GM_getResourceText('notThere'),
+          noArg: GM_getResourceText(),
+          protoName: GM_getResourceText('toString'),
+          evalSame: eval('GM_getResourceText') === GM_getResourceText,
+          evalType: typeof eval('GM_getResourceText'),
+          globalSame: globalThis.GM_getResourceText === GM_getResourceText,
+          windowHas: 'GM_getResourceText' in window,
+          dottedType: typeof GM.getResourceText,
+          globalDottedSame: globalThis.GM.getResourceText === GM.getResourceText
+        };
+        GM.getResourceText('mwiCombat').then(function (t) { window.__res.promiseText = t; });
+        GM.getResourceText('notThere').then(function (t) { window.__res.promiseMissing = t === null ? 'null' : typeof t; });
+      `,
+    },
+  ]);
+  page.boot();
+  await sleep(10);
+
+  const r = page.win.__res;
+  assert.equal(r.type, 'function');
+  assert.equal(r.text, json);
+  assert.equal(JSON.parse(r.text).name, '血刃斩');
+  assert.equal(JSON.parse(r.text).quote, 'a"b');
+  assert.equal(JSON.parse(r.text).slash, 'c\\d');
+  assert.equal(r.bigLength, 300000);
+  assert.equal(r.bigTail, 'xxxx');
+  assert.equal(r.missing, null);
+  assert.equal(r.noArg, null);
+  assert.equal(r.protoName, null);
+  assert.equal(r.evalSame, true);
+  assert.equal(r.evalType, 'function');
+  assert.equal(r.globalSame, true);
+  assert.equal(r.windowHas, true);
+  assert.equal(r.dottedType, 'function');
+  assert.equal(r.globalDottedSame, true);
+  assert.equal(r.promiseText, json);
+  assert.equal(r.promiseMissing, 'null');
+  // The real page window is never polluted with the resource grant.
+  assert.equal(page.win.GM_getResourceText, undefined);
+  assert.equal('GM_getResourceText' in page.win, false);
+});
+
+test('@resource bodies are isolated per script: same name, different text, scripts without resources', () => {
+  const code = `
+    window.__r = window.__r || {};
+    window.__r[window.__rCurrent] = {
+      same: GM_getResourceText('shared'),
+      only: GM_getResourceText('onlyHere'),
+      evalType: typeof eval('GM_getResourceText')
+    };
+  `;
+  const page = makePage();
+  page.setScripts([
+    {
+      id: 'iso-a',
+      version: '1.0.0',
+      runAt: 'document-start',
+      resources: [
+        { name: 'shared', url: 'https://example.test/a.txt', code: 'A-TEXT' },
+        { name: 'onlyHere', url: 'https://example.test/only.txt', code: 'ONLY-A' },
+      ],
+      code: "window.__rCurrent = 'a';" + code,
+    },
+    {
+      id: 'iso-b',
+      version: '2.0.0',
+      runAt: 'document-start',
+      resources: [{ name: 'shared', url: 'https://example.test/b.txt', code: 'B-TEXT' }],
+      code: "window.__rCurrent = 'b';" + code,
+    },
+    {
+      id: 'iso-none',
+      version: '3.0.0',
+      runAt: 'document-start',
+      code: "window.__rCurrent = 'none';" + code,
+    },
+  ]);
+  page.boot();
+
+  assert.equal(page.win.__r.a.same, 'A-TEXT');
+  assert.equal(page.win.__r.a.only, 'ONLY-A');
+  assert.equal(page.win.__r.b.same, 'B-TEXT');
+  assert.equal(page.win.__r.b.only, null);
+  assert.equal(page.win.__r.none.same, null);
+  assert.equal(page.win.__r.none.only, null);
+  for (const k of ['a', 'b', 'none']) {
+    assert.equal(page.win.__r[k].evalType, 'function');
+  }
+  // Resource text never leaks into the real page window.
+  assert.equal(page.win.GM_getResourceText, undefined);
+  assert.equal(page.win.shared, undefined);
+});
+
 test('sub-frames do nothing; a second boot in the same document is a no-op', () => {
   const frame = makePage();
   frame.win.top = { different: true };
@@ -899,7 +1013,7 @@ test('current online script bodies compile inside the wrapper parameter scope', 
     'GM_getValues', 'GM_setValues', 'GM_deleteValues', 'GM_addValueChangeListener',
     'GM_removeValueChangeListener', 'GM_addStyle', 'GM_xmlhttpRequest', 'GM_notification',
     'GM_registerMenuCommand', 'GM_unregisterMenuCommand', 'GM_openInTab', 'GM_setClipboard',
-    'unsafeWindow', 'globalThis', 'window', 'self',
+    'GM_getResourceText', 'unsafeWindow', 'globalThis', 'window', 'self',
   ];
   for (const f of files) {
     const source = readFileSync(path.join(sourceDir, f), 'utf8');

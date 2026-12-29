@@ -12,9 +12,10 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 
 /**
- * Source-level guard for the v1 → v2 schema migration: an upgrade install from 1.1.x must
- * keep enabled flags, script order and the whole GM value table. The old onUpgrade
- * implementation dropped every table, which would silently erase user data.
+ * Source-level guard for the v1 → v2 → v3 schema migrations: an upgrade install from 1.1.x
+ * or 1.2.x must keep enabled flags, script order, requires and the whole GM value table.
+ * The old onUpgrade implementation dropped every table, which would silently erase user
+ * data; v3 only adds the {@code resources} table.
  *
  * <p>(SQLite itself is Android-only, so this is asserted on the source text; the upgrade
  * path is additionally exercised on the emulator by QA.)</p>
@@ -38,15 +39,21 @@ public class ScriptStoreMigrationGuardTest {
     }
 
     @Test
-    public void schemaVersionIsTwoAndUpgradeIsAdditive() throws Exception {
+    public void schemaVersionIsThreeAndUpgradeIsAdditive() throws Exception {
         String src = storeSource();
-        assertTrue(src.contains("DB_VERSION = 2"));
+        assertTrue(src.contains("DB_VERSION = 3"));
         assertTrue("must add the bundle_hash column in place",
                 src.contains("ALTER TABLE scripts ADD COLUMN bundle_hash TEXT"));
+        assertTrue("v3 must define the resources table",
+                src.contains("CREATE TABLE IF NOT EXISTS resources ("));
 
         String upgrade = methodBody(src, "public void onUpgrade(");
         assertFalse("onUpgrade must not drop tables/user data", upgrade.contains("DROP TABLE"));
         assertFalse("onUpgrade must not recreate the tables", upgrade.contains("onCreate("));
+        assertFalse("onUpgrade must not delete existing rows", upgrade.contains("DELETE FROM"));
+        assertTrue("v2 upgrade step must remain", upgrade.contains("oldVersion < 2"));
+        assertTrue("v3 upgrade must add the resources table, not recreate the database",
+                upgrade.contains("oldVersion < 3") && upgrade.contains("RESOURCES_TABLE_SQL"));
     }
 
     @Test
@@ -55,6 +62,15 @@ public class ScriptStoreMigrationGuardTest {
         String save = methodBody(src, "public void saveInstalled(");
         assertFalse("saveInstalled must not delete GM values",
                 save.contains("script_values"));
+    }
+
+    @Test
+    public void saveInstalledReplacesRequiresAndResourcesInTheSameMethod() throws Exception {
+        String src = storeSource();
+        String save = methodBody(src, "public void saveInstalled(");
+        assertTrue(save.contains("db.delete(\"requires\""));
+        assertTrue(save.contains("db.delete(\"resources\""));
+        assertTrue(save.contains("db.insertOrThrow(\"resources\""));
     }
 
     private static String methodBody(String src, String marker) {

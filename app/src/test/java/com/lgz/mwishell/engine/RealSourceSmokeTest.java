@@ -29,12 +29,12 @@ public class RealSourceSmokeTest {
     private static final Map<String, String> EXPECTED_VERSIONS = new HashMap<>();
 
     static {
-        EXPECTED_VERSIONS.put("edible", "0.515");
-        EXPECTED_VERSIONS.put("labyrinth", "1.6.8");
+        EXPECTED_VERSIONS.put("edible", "0.516");
+        EXPECTED_VERSIONS.put("labyrinth", "1.6.10");
         EXPECTED_VERSIONS.put("combat-bridge", "1.2.20");
-        EXPECTED_VERSIONS.put("mwitools", "26.4.25");
-        EXPECTED_VERSIONS.put("ranged", "8.22");
-        EXPECTED_VERSIONS.put("sunny", "2.0.19");
+        EXPECTED_VERSIONS.put("mwitools", "26.4.28");
+        EXPECTED_VERSIONS.put("ranged", "8.23");
+        EXPECTED_VERSIONS.put("sunny", "2.0.21");
     }
 
     @Test

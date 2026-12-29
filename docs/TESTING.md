@@ -27,6 +27,11 @@ contract. It covers:
 - `GM_registerMenuCommand`/unregister + `window.__mwiShell.runMenuCommand`;
 - `GM_xmlhttpRequest` / `GM.xmlHttpRequest`: callbacks (incl. camelCase aliases),
   `.then`, `.abort()`, json/arraybuffer/blob/text response types, FormData text fields;
+- `@resource` / `GM_getResourceText`: sync string return for a declared resource, `null` for
+  missing/undeclared/empty names, `GM.getResourceText` Promise result, JSON / Chinese /
+  escaping / 300k-character round-trips, direct `eval` and `globalThis` visibility,
+  real-window non-pollution, same-name resources isolated per script, and a resource-less
+  script getting `null` while the function still exists;
 - one script's exception (including a syntax error) does not stop the others and is
   reported;
 - `@require` codes share the wrapper scope and are separated with newline + `;`;
@@ -35,10 +40,10 @@ contract. It covers:
 
 Two extra tests run only when the current online sources exist at
 `/private/tmp/mwi-source` (override with `MWI_SOURCE_DIR`): every `@grant` named by the
-six scripts is available, and every script body compiles inside the wrapper's parameter
-scope. They skip otherwise. (Since 1.2.0 the shipped script bodies live in
-`app/src/main/assets/scripts/`; `/private/tmp/mwi-source` is only an optional reference
-for these two checks.)
+six scripts is available (including `GM_getResourceText`), and every script body compiles
+inside the wrapper's parameter scope. They skip otherwise. (Since 1.2.0 the shipped
+script bodies live in `app/src/main/assets/scripts/`; `/private/tmp/mwi-source` is only
+an optional reference for these two checks.)
 
 ## 2. JUnit (pure JVM, through Gradle)
 
@@ -61,7 +66,9 @@ source tools/android-env.sh
 - `VersionComparatorTest` – numeric segments, trailing zeroes, leading `v`, pre-release
   suffixes, build metadata;
 - `MetaParserTest` – header fields, `@match`/`@grant`/`@require` (with and without
-  `#sha256-...`), default run-at, BOM/CRLF, localized `@name` fallback, invalid headers;
+  `#sha256-...`), `@resource` (with and without `#sha256-...`, space-separated hash,
+  case-insensitive `#SHA256-`, missing name/URL errors, same-name dedup), default run-at,
+  BOM/CRLF, localized `@name` fallback, invalid headers;
 - `RequireHashTest` – SHA-256 Base64 known vector, verification, padding tolerance;
 - `ScriptCatalogTest` – six sources, order, URLs, Ranged compatibility notice;
 - `RealSourceSmokeTest` – optional: parses the six online headers from
@@ -127,7 +134,8 @@ Startup trace and startup-log upload suites (added in 1.5.0, pure JVM):
 The JVM tests do **not** exercise `MainActivity` dialogs, `PackageManager` reads of a real
 APK, `FileProvider`, the unknown-sources settings intent, the system installer, the
 DOM-ready/interactive startup state machine or its 15 s timeout, `PagePerf`, or
-`GmBridge`'s bundle cache/prefetch. The 1.4.0 / 1.4.1 update paths were covered by
+`GmBridge`'s bundle cache/prefetch or the `resources` field of the script bundle JSON.
+The 1.4.0 / 1.4.1 update paths were covered by
 Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
 ([1.4.0 release doc](releases/1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
 ([1.4.1 release doc](releases/1.4.1.md)). QA exercised the success path (remote manifest,
@@ -149,29 +157,38 @@ worktree), real devices or mobile browsers, or a dynamic `reload` / `renderer_re
 reason (those paths have unit coverage). Plain HTTP remains a known architectural limit.
 
 Gradle writes XML results under `app/build/test-results/testDebugUnitTest/`.
-The current totals after merging main are JUnit 157 tests (1.4.1's 119 + 9 startup-boundary /
-parallel-check additions + 26 startup-log upload tests + 3 merged `resetStep` listener tests;
-1 optional online-source test skipped; `StartupTraceTest` 21, `StartupTraceListenerTest` 10,
-`MetaUpdateCheckerTest` 16, `StartupLogJsonTest` 9, `StartupLogUploaderTest` 10), Node 19 tests
-(2 optional skipped) and 39 Python server tests (run by `tools/build.sh test` when `python3`
-is available).
+The current totals after merging main and adding `@resource` support are JUnit 165 tests
+(1.4.1's 119 + 9 startup-boundary / parallel-check additions + 26 startup-log upload tests +
+3 merged `resetStep` listener tests + 8 `@resource` additions: `BuiltinSeederTest` 8→11,
+`MetaParserTest` 8→11, `ScriptStoreMigrationGuardTest` 2→3, `CursorWindowChunkingGuardTest`
+4→5; `StartupTraceTest` 21, `StartupTraceListenerTest` 10, `MetaUpdateCheckerTest` 16,
+`StartupLogJsonTest` 9, `StartupLogUploaderTest` 10), Node 21 tests (2 optional online-source
+tests) and 39 Python server tests (run by `tools/build.sh test` when `python3` is available).
+With `/private/tmp/mwi-source` present all 165 JUnit / 21 Node tests pass (0 skipped); when
+it is absent, 1 JUnit + 2 Node optional online-source tests are skipped.
 
 ### 1.2.0: bundled scripts + notify-only version check
 
 - `BuiltinSeederTest` – uses an in-memory store and the real bundled assets
   (`app/src/main/assets/scripts/`, resolved relative to the test working directory `app/`):
-  - offline seed installs all 6 scripts and 6 `@require` rows (edible 1, ranged 2,
-    mwitools 3; lz-string is shared by two URLs);
+  - offline seed installs all 6 scripts, 6 `@require` rows (edible 1, ranged 2, mwitools 3;
+    lz-string is shared by two URLs) and 1 `@resource` row (mwitools `mwiCombat`, 387,249 B
+    `resources/mwiCombat.json`, Base64 SHA-256 `14kjHtP8...`);
   - upgrade with an old online code / `enabled=false`: the bundled code replaces the old
     code (same bundled `@version` too, via fingerprint), `enabled=false`, order and
     `lastCheckedAt` are preserved;
-  - the bundle SHA-256 fingerprint (script + requires) forces a re-seed when code changes
-    and is a no-op when unchanged;
+  - the bundle SHA-256 fingerprint (script + requires + resources; scripts without
+    `@resource` keep the v1 fingerprint) forces a re-seed when code changes and is a no-op
+    when unchanged; changing a resource name/url/code changes it;
   - a corrupted `@require` body fails its script's SHA-256 check and leaves the old row
     untouched; the other five still seed;
-  - `require-map.txt` maps all 6 URLs to existing assets; grants/matches become JSON
+  - a corrupted or unmapped `@resource` fails only that script's SHA-256 / mapping check
+    and leaves its old row and resources untouched; the other five still seed;
+  - `require-map.txt` maps all 6 URLs to existing assets and `resource-map.txt` maps the
+    `mwiCombat` URL to `scripts/resources/mwiCombat.json`; grants/matches become JSON
     string arrays;
-  - the seeder's Store interface has no GM-value methods (GM values cannot be touched).
+  - the seeder's Store interface (`saveInstalled(row, requires, resources)`) has no
+    GM-value methods (GM values cannot be touched).
 - `MetaUpdateCheckerTest` (16 tests) – thread-safe fake metadata fetcher + fake store:
   - remote newer → `RefreshResult.availableUpdates` entry
     (`id/name/currentVersion/latestVersion`); `updated`/`installed` stay empty;
@@ -192,9 +209,11 @@ is available).
     `availableUpdates` and `recordCheck` calls; all store writes stay on the calling
     thread; executor rejection is reported once per script; `checkUpdates=false` and
     missing-row paths make no extra request or write.
-- `ScriptStoreMigrationGuardTest` – source-level guard that DB v2 only adds
-  `bundle_hash` via `ALTER TABLE` (no `DROP TABLE`), and that `saveInstalled` never
-  touches `script_values`.
+- `ScriptStoreMigrationGuardTest` – source-level guard for DB v3: v2 only adds
+  `bundle_hash` via `ALTER TABLE`; v3 only adds the `resources` table via
+  `CREATE TABLE IF NOT EXISTS` (no `DROP`/`DELETE`/`onCreate` in `onUpgrade`), and
+  `saveInstalled` replaces a script's `requires` + `resources` in one transaction without
+  touching `script_values`.
 
 To verify the real on-device upgrade path (1.1.6 → 1.2.0): install 1.1.6, toggle a script
 off and let GM values accumulate, install 1.2.0 over it, then confirm the same enabled
@@ -202,13 +221,13 @@ flags remain, `getRecords()` shows the bundled versions, and GM state is still t
 
 ### 1.2.1: CursorWindow fix regression guards
 
-- `CursorWindowChunkingGuardTest` – the bundled (mwi-ui modified) MWITools is 2,104,117 B,
+- `CursorWindowChunkingGuardTest` – the bundled (mwi-ui modified) MWITools is 2,079,868 B,
   larger than Android's ~2MB CursorWindow, so a whole-row `SELECT code` crashes with
-  `SQLiteBlobTooBigException`. Asserts `ScriptStore.loadCode()`/`loadRequires()` use
-  `length(...)` + `substr(code, ?, ?)` chunks (256K characters, 1-based offset, position
-  ASC) and never select the whole code column; also simulates the character-based chunk
-  loop on a multi-byte string and checks the chunk byte bound. The real on-device path is
-  verified by QA on the emulator.
+  `SQLiteBlobTooBigException`. Asserts `ScriptStore.loadCode()`/`loadRequires()`/
+  `loadResources()` use `length(...)` + `substr(code, ?, ?)` chunks (256K characters,
+  1-based offset, position ASC) and never select the whole code column; also simulates the
+  character-based chunk loop on a multi-byte string and checks the chunk byte bound. The
+  real on-device path is verified by QA on the emulator.
 
 ## 3. Server (Python stdlib unittest)
 

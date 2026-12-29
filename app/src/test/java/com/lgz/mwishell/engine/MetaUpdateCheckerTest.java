@@ -37,12 +37,12 @@ public class MetaUpdateCheckerTest {
     private static final Map<String, String> VERSIONS = new LinkedHashMap<>();
 
     static {
-        VERSIONS.put("edible", "0.515");
-        VERSIONS.put("labyrinth", "1.6.8");
+        VERSIONS.put("edible", "0.516");
+        VERSIONS.put("labyrinth", "1.6.10");
         VERSIONS.put("combat-bridge", "1.2.20");
-        VERSIONS.put("mwitools", "26.4.25");
-        VERSIONS.put("ranged", "8.22");
-        VERSIONS.put("sunny", "2.0.19");
+        VERSIONS.put("mwitools", "26.4.28");
+        VERSIONS.put("ranged", "8.23");
+        VERSIONS.put("sunny", "2.0.21");
     }
 
     private static String updateUrl(String id) {
@@ -272,12 +272,12 @@ public class MetaUpdateCheckerTest {
         AvailableUpdate u = result.availableUpdates.get(0);
         assertEquals("mwitools", u.id);
         assertEquals("MWITools", u.name);
-        assertEquals("26.4.25", u.currentVersion);
+        assertEquals("26.4.28", u.currentVersion);
         assertEquals("26.5.0", u.latestVersion);
         // getters mirror the fields
         assertEquals(u.id, u.getId());
         assertEquals(u.name, u.getName());
-        assertEquals("26.4.25", u.getCurrentVersion());
+        assertEquals("26.4.28", u.getCurrentVersion());
         assertEquals("26.5.0", u.getLatestVersion());
 
         assertTrue("updated must stay empty in 1.2.0", result.updated.isEmpty());
@@ -295,7 +295,7 @@ public class MetaUpdateCheckerTest {
 
         // Stored script data was not changed by a metadata check.
         ScriptRow mw = store.byId("mwitools");
-        assertEquals("26.4.25", mw.version);
+        assertEquals("26.4.28", mw.version);
         assertEquals("BUILTIN-CODE-mwitools", mw.code);
         assertTrue(mw.enabled);
         assertTrue(mw.installed);
@@ -314,14 +314,14 @@ public class MetaUpdateCheckerTest {
         FakeStore store = new FakeStore(rows);
         FakeFetcher fetcher = sameVersionFetcher();
         fetcher.responses.put(updateUrl("labyrinth"), meta("迷宫胜率计算器", "1.6.0"));
-        fetcher.responses.put(updateUrl("edible"), meta("[银河奶牛]食用工具", "0.515"));
+        fetcher.responses.put(updateUrl("edible"), meta("[银河奶牛]食用工具", "0.516"));
 
         RefreshResult result = MetaUpdateChecker.check(true, store, fetcher);
 
         assertTrue(result.availableUpdates.isEmpty());
         assertTrue(result.errors.isEmpty());
         assertEquals(6, result.ready);
-        assertEquals("1.6.8", store.byId("labyrinth").version);
+        assertEquals("1.6.10", store.byId("labyrinth").version);
     }
 
     @Test
@@ -329,7 +329,7 @@ public class MetaUpdateCheckerTest {
         List<ScriptRow> rows = builtinRows();
         FakeStore store = new FakeStore(rows);
         FakeFetcher fetcher = sameVersionFetcher();
-        fetcher.responses.put(updateUrl("ranged"), meta("Ranged Way Idle", "8.23"));
+        fetcher.responses.put(updateUrl("ranged"), meta("Ranged Way Idle", "8.24"));
         // Any attempt to fetch a download URL would throw and show up in result.errors.
         for (ScriptCatalog.Source src : ScriptCatalog.SOURCES) {
             fetcher.failUrls.add(downloadUrl(src.id));
@@ -340,7 +340,7 @@ public class MetaUpdateCheckerTest {
         assertTrue("must not touch download URLs: " + result.errors, result.errors.isEmpty());
         assertEquals(1, result.availableUpdates.size());
         assertEquals("ranged", result.availableUpdates.get(0).id);
-        assertEquals("8.23", result.availableUpdates.get(0).latestVersion);
+        assertEquals("8.24", result.availableUpdates.get(0).latestVersion);
         for (String url : fetcher.calls) {
             assertFalse("download endpoint fetched: " + url, url.contains("/download/"));
         }
@@ -364,7 +364,7 @@ public class MetaUpdateCheckerTest {
 
         ScriptRow mw = store.byId("mwitools");
         assertEquals("BUILTIN-CODE-mwitools", mw.code);
-        assertEquals("26.4.25", mw.version);
+        assertEquals("26.4.28", mw.version);
         assertTrue(mw.enabled);
         assertNotNull("error recorded", mw.error);
         assertTrue(mw.lastCheckedAt > 0);

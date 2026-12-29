@@ -39,7 +39,7 @@ tools/build.sh debug
 ```
 
 - `tools/build.sh test`：JUnit 单元测试 + Node bootstrap 测试。
-- `tools/build.sh debug`：生成 `dist/mwi-shell-1.4.1-debug.apk`。没有签名材料时用 Android 默认
+- `tools/build.sh debug`：生成 `dist/mwi-shell-1.5.0-debug.apk`。没有签名材料时用 Android 默认
   debug key（不能覆盖已安装的 release 包，签名不同）；有签名材料时与 release 同签名。
 - `local.properties` 不入库；需要时可在本机创建它指向自己的 SDK。
 
@@ -50,7 +50,7 @@ tools/build.sh debug
 
 ```bash
 chmod 600 keystore/mwi-shell-release.jks keystore.properties
-tools/build.sh release    # -> dist/mwi-shell-1.4.1.apk
+tools/build.sh release    # -> dist/mwi-shell-1.5.0.apk
 ```
 
 未恢复时 `tools/build.sh release` / `assembleRelease` 会明确报错并列出缺少的文件。签名材料绝不
@@ -84,7 +84,8 @@ tools/emulator.sh boot
 - [TESTING.md](TESTING.md)：测试说明
 - [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md)：DPS 归因规则、边界与合成测试
 - [qa/README.md](qa/README.md)：QA 文档结构与本地证据说明
-- [releases/1.4.1.md](releases/1.4.1.md)：1.4.1 应用内自更新端到端 QA 验收记录（当前，PASS）
+- [releases/1.5.0.md](releases/1.5.0.md)：1.5.0 启动日志实时上传与 `lgz` 托管 QA 验收记录（当前，PASS）
+- [releases/1.4.1.md](releases/1.4.1.md)：1.4.1 应用内自更新端到端 QA 验收记录（历史，PASS）
 - [releases/1.4.0.md](releases/1.4.0.md)：1.4.0 应用自更新基线 QA 验收记录（PASS）
 - [releases/1.3.0.md](releases/1.3.0.md)：1.3.0 QA 验收记录（历史）
 - [releases/1.2.1.md](releases/1.2.1.md)：1.2.1 QA 验收记录（历史）
@@ -92,12 +93,19 @@ tools/emulator.sh boot
 
 ## 当前状态
 
-- 当前版本 1.4.1（versionCode 16），minSdk 26 / targetSdk 35 / compileSdk 35。已通过
-  `tools/build.sh test`（JUnit 119 项，1 项可选在线源检查跳过；Node 19 项，2 项可选跳过）并构建
-  release APK `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
-  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）与 debug APK。1.4.0 的产物
-  `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256 `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）保留未改动。
-- 1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力（应用自身更新入口在
+- 当前源码版本 1.5.0（versionCode 17），minSdk 26 / targetSdk 35 / compileSdk 35；远程
+  `update.json` 仍指向 1.4.1（versionCode 16），1.5.0 未发布。源码已通过 `tools/build.sh test`
+  （JUnit / Node / server Python；项数见 [README](../README.md) 的「验证与开发」），并构建调试包
+  `dist/mwi-shell-1.5.0-debug.apk`（10,079,021 字节，SHA-256
+  `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`）；1.5.0 release 本次未构建
+  （工作树缺少 release 签名材料）。已发布 1.4.1 的 release 包 `dist/mwi-shell-1.4.1.apk`
+  （7,419,622 字节，SHA-256 `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）
+  与 1.4.0 的产物 `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
+  `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）保留未改动。
+- **1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
+  API 35 模拟器，2026-12-29），详见 [releases/1.5.0.md](releases/1.5.0.md)；该版本未发布，
+  远端仍为 1.4.1。
+- 1.4.1 是用于验证应用内自更新的已发布版本，包含 1.4.0 全部能力（应用自身更新入口在
   更多 → 检查应用更新）。**1.4.0 与 1.4.1 的 QA 验收结论均为 PASS**（Android 15 / API 35 模拟器，
   2026-12-28）：1.4.0 基线验证同签名覆盖安装、九项菜单与检查超时失败 / 重试 / 关闭；1.4.1 端到端
   验证 1.4.0 → 检查应用更新 → 远程下载 7,419,622 字节 APK → 未知来源授权 → 系统安装器确认覆盖

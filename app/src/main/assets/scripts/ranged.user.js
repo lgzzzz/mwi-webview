@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Ranged Way Idle
-// @version      8.22
+// @version      8.23
 // @author       AlphB
 // @description  一些超级有用的MWI的QoL功能
 // @match        https://*.milkywayidle.com/*
@@ -284,7 +284,7 @@
     }
 
     const globalVariables = {
-        scriptVersion: GM_info?.script?.version || "8.22",
+        scriptVersion: GM_info?.script?.version || "8.23",
         initScriptComplete: false,
         marketAPIUrl: "https://www.milkywayidle.com/game_data/marketplace.json",
         marketValuesRangeAPIUrl: null,
@@ -3088,7 +3088,16 @@
                     "damaged_anchor": {tokenType: "D4", tokenCount: 2000},
                     "maelstrom_plating": {tokenType: "D4", tokenCount: 2000},
                     "kraken_leather": {tokenType: "D4", tokenCount: 2000},
-                    "kraken_fang": {tokenType: "D4", tokenCount: 3000}
+                    "kraken_fang": {tokenType: "D4", tokenCount: 3000},
+
+                    "constellation_essence": {tokenType: "D5", tokenCount: 1},
+                    "balance_rune": {tokenType: "D5", tokenCount: 1000},
+                    "infinity_rune": {tokenType: "D5", tokenCount: 2000},
+                    "gemini_sigil": {tokenType: "D5", tokenCount: 2000},
+                    "orions_light": {tokenType: "D5", tokenCount: 2000},
+                    "orions_star": {tokenType: "D5", tokenCount: 2000},
+                    "dracos_eye": {tokenType: "D5", tokenCount: 3000},
+                    "taurus_horn": {tokenType: "D5", tokenCount: 3000}
                 };
 
                 function ob(node) {
@@ -3102,10 +3111,11 @@
                         "D1": {"a": 0, "b": 0},
                         "D2": {"a": 0, "b": 0},
                         "D3": {"a": 0, "b": 0},
-                        "D4": {"a": 0, "b": 0}
+                        "D4": {"a": 0, "b": 0},
+                        "D5": {"a": 0, "b": 0}
                     }
                     // match dungeon shop
-                    if (shopPanelNode.querySelectorAll("[class*='ShopPanel_shopItem__']").length !== 27) return;
+                    if (shopPanelNode.querySelectorAll("[class*='ShopPanel_shopItem__']").length !== 35) return;
                     for (const itemNode of shopPanelNode.querySelectorAll("[class*='ShopPanel_shopItem__']")) {
                         const itemName = itemNode.querySelector("[class*='ShopPanel_itemContainer__'] use").href.baseVal.split("#")[1];
                         if (!tokenMap[itemName]) continue;

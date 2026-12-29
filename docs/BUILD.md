@@ -115,9 +115,11 @@ tools/emulator.sh stop
   默认校验 `dist/` 下全部 APK（当前版本排前）。
 - 1.2.0 起 APK 内置 6 个用户脚本与 require 正文（不再只有 `mwi-bootstrap.js`）：
   `assets/scripts/*.user.js`（6 个）、`assets/scripts/requires/**`（5 个库文件）、
-  `assets/scripts/require-map.txt`（6 个 URL → 5 份正文），以及 `assets/mwi-bootstrap.js`。
-  解压后 assets 与 `app/src/main/assets/` 逐字节一致；MWITools 为
-  2,104,117 B / sha256 `98520cf08a1ea603daaab5280630a5ffe85d28edd99a258fc174abf0832aac04`。
+  `assets/scripts/require-map.txt`（6 个 URL → 5 份正文）、`assets/scripts/resource-map.txt`
+  （1 个 `@resource` URL → 1 份资源）、`assets/scripts/resources/mwiCombat.json`（387,249 B，
+  sha256 `d789231ed3fcb567d9551ddcad66151e8585c8154be5c4cb0161a49051096326`），以及
+  `assets/mwi-bootstrap.js`。解压后 assets 与 `app/src/main/assets/` 逐字节一致；MWITools 为
+  2,079,868 B / sha256 `360dc8e68672f8cf9a5b771402886e8fc865b94a7fb8d4bff3a03e6c731c7b7a`。
 
 `dist/SHA256SUMS`（本地产物，不入库）记录当前版本的 sha256（旧版本产物可保留在本地 `dist/`，但不列入）。
 

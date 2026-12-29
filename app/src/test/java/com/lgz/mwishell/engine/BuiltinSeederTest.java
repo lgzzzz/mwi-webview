@@ -26,15 +26,21 @@ import java.util.Map;
  */
 public class BuiltinSeederTest {
 
+    static final String RESOURCE_URL =
+            "https://raw.githubusercontent.com/YangLeda/Userscripts-For-MilkyWayIdle/"
+                    + "60e0b844c41ce6a03a589d00d62bfbf00db55ab7/src/features/combat-power/"
+                    + "snapshot.json";
+    static final String RESOURCE_SHA = "14kjHtP8tWfZVR3crWYVHoWFyBVL5cTLAWGkkFEJYyY=";
+
     private static final Map<String, String> EXPECTED_VERSIONS = new LinkedHashMap<>();
 
     static {
-        EXPECTED_VERSIONS.put("edible", "0.515");
-        EXPECTED_VERSIONS.put("labyrinth", "1.6.8");
+        EXPECTED_VERSIONS.put("edible", "0.516");
+        EXPECTED_VERSIONS.put("labyrinth", "1.6.10");
         EXPECTED_VERSIONS.put("combat-bridge", "1.2.20");
-        EXPECTED_VERSIONS.put("mwitools", "26.4.25");
-        EXPECTED_VERSIONS.put("ranged", "8.22");
-        EXPECTED_VERSIONS.put("sunny", "2.0.19");
+        EXPECTED_VERSIONS.put("mwitools", "26.4.28");
+        EXPECTED_VERSIONS.put("ranged", "8.23");
+        EXPECTED_VERSIONS.put("sunny", "2.0.21");
     }
 
     // ------------------------------------------------------------------ helpers
@@ -95,10 +101,11 @@ public class BuiltinSeederTest {
         return c;
     }
 
-    /** Minimal in-memory stand-in for the scripts/requires tables. */
+    /** Minimal in-memory stand-in for the scripts/requires/resources tables. */
     static final class FakeStore implements BuiltinSeeder.Store {
         final Map<String, ScriptRow> rows = new LinkedHashMap<>();
         final Map<String, List<RequireRow>> requires = new LinkedHashMap<>();
+        final Map<String, List<ResourceRow>> resources = new LinkedHashMap<>();
         int saveCalls = 0;
 
         @Override
@@ -107,12 +114,14 @@ public class BuiltinSeederTest {
         }
 
         @Override
-        public void saveInstalled(ScriptRow row, List<RequireRow> reqs) {
+        public void saveInstalled(ScriptRow row, List<RequireRow> reqs,
+                                  List<ResourceRow> res) {
             saveCalls++;
             ScriptRow stored = copyRow(row);
             stored.installed = true;
             rows.put(row.id, stored);
             requires.put(row.id, new ArrayList<>(reqs));
+            resources.put(row.id, new ArrayList<>(res));
         }
     }
 
@@ -189,6 +198,21 @@ public class BuiltinSeederTest {
         List<RequireRow> ranged = store.requires.get("ranged");
         assertTrue(ranged.get(0).url.contains("expr-eval@2.0.2"));
         assertTrue(ranged.get(1).url.contains("lz-string@1.5.0"));
+
+        // @resource bodies: only MWITools declares mwiCombat.
+        assertEquals(1, store.resources.get("mwitools").size());
+        for (String id : Arrays.asList("edible", "labyrinth", "combat-bridge", "ranged",
+                "sunny")) {
+            assertEquals("unexpected resource for " + id, 0, store.resources.get(id).size());
+        }
+        ResourceRow res = store.resources.get("mwitools").get(0);
+        assertEquals("mwiCombat", res.name);
+        assertEquals(RESOURCE_URL, res.url);
+        byte[] snapshot = Files.readAllBytes(root.resolve("scripts/resources/mwiCombat.json"));
+        assertEquals(387_249, snapshot.length);
+        assertEquals(new String(snapshot, StandardCharsets.UTF_8), res.code);
+        assertTrue(HashUtil.verifySha256Base64(res.code.getBytes(StandardCharsets.UTF_8),
+                RESOURCE_SHA));
     }
 
     @Test
@@ -208,16 +232,17 @@ public class BuiltinSeederTest {
         ScriptRow mw = store.rows.get("mwitools");
         assertNotNull(mw);
         assertEquals("bundled code must replace the old online code",
-                "26.4.25", mw.version);
+                "26.4.28", mw.version);
         assertFalse("OLD-CODE", mw.code.startsWith("OLD-CODE"));
         assertEquals("enabled=false must be preserved", false, mw.enabled);
         assertEquals("ord must be preserved", 4, mw.ord);
         assertEquals(123456789L, mw.lastCheckedAt);
         assertNotNull(mw.bundleHash);
         assertEquals(3, store.requires.get("mwitools").size());
+        assertEquals(1, store.resources.get("mwitools").size());
 
         ScriptRow edible = store.rows.get("edible");
-        assertEquals("0.515", edible.version);
+        assertEquals("0.516", edible.version);
         assertTrue(edible.enabled);
         assertEquals(0, edible.ord);
     }
@@ -255,7 +280,7 @@ public class BuiltinSeederTest {
         assertEquals(5, third.unchanged.size());
         assertEquals(7, store.saveCalls);
         assertTrue(store.rows.get("mwitools").code.endsWith("// mwi-ui 1.2.0 change\n"));
-        assertEquals("26.4.25", store.rows.get("mwitools").version);
+        assertEquals("26.4.28", store.rows.get("mwitools").version);
 
         BuiltinSeeder.Result fourth = BuiltinSeeder.seed(ScriptCatalog.SOURCES, changed, store);
         assertTrue(fourth.isOk());
@@ -276,6 +301,31 @@ public class BuiltinSeederTest {
                 new RequireRow("https://x.test/a.js", "var a = 2;")));
         assertFalse(h1.equals(h4));
         assertFalse(h1.equals(BuiltinSeeder.bundleHash("code", new ArrayList<>())));
+
+        // Regression: without @resources the fingerprint is byte-for-byte the v1 algorithm,
+        // so scripts without resources are not rewritten by the resource support.
+        assertEquals("WFzCrCD8As1vj98uFnyM0tgRbRVYC7rMwZnhcEQfMdw=", h1);
+        assertEquals(h1, BuiltinSeeder.bundleHash("code", requires, null));
+        assertEquals(h1, BuiltinSeeder.bundleHash("code", requires, new ArrayList<>()));
+
+        // A resource segment is appended only when resources exist; name, url and code all
+        // participate in the fingerprint.
+        List<ResourceRow> resources = Arrays.asList(
+                new ResourceRow("mwiCombat", "https://x.test/s.json", "{\"a\":1}"));
+        String withResource = BuiltinSeeder.bundleHash("code", requires, resources);
+        assertFalse(h1.equals(withResource));
+        assertEquals(withResource, BuiltinSeeder.bundleHash("code", requires,
+                Arrays.asList(new ResourceRow("mwiCombat", "https://x.test/s.json",
+                        "{\"a\":1}"))));
+        assertFalse(withResource.equals(BuiltinSeeder.bundleHash("code", requires,
+                Arrays.asList(new ResourceRow("mwiCombat", "https://x.test/s.json",
+                        "{\"a\":2}")))));
+        assertFalse(withResource.equals(BuiltinSeeder.bundleHash("code", requires,
+                Arrays.asList(new ResourceRow("other", "https://x.test/s.json",
+                        "{\"a\":1}")))));
+        assertFalse(withResource.equals(BuiltinSeeder.bundleHash("code", requires,
+                Arrays.asList(new ResourceRow("mwiCombat", "https://x.test/t.json",
+                        "{\"a\":1}")))));
     }
 
     @Test
@@ -308,6 +358,62 @@ public class BuiltinSeederTest {
     }
 
     @Test
+    public void badResourceHashFailsThatScriptWithoutTouchingItsOldRow() throws Exception {
+        Path root = assetsDir();
+        FakeStore store = new FakeStore();
+        store.rows.put("mwitools", oldInstalledRow("mwitools", 3, "26.4.27", false));
+
+        BuiltinSeeder.AssetSource corrupt = path -> {
+            String text = fileAssets(root).read(path);
+            if (path.endsWith("scripts/resources/mwiCombat.json")) {
+                text = text + "\n/* corrupted */\n";
+            }
+            return text;
+        };
+        BuiltinSeeder.Result result = BuiltinSeeder.seed(ScriptCatalog.SOURCES, corrupt, store);
+
+        assertFalse(result.isOk());
+        assertEquals(1, result.errors.size());
+        assertTrue(result.errors.get(0), result.errors.get(0).contains("mwitools"));
+        assertTrue(result.errors.get(0), result.errors.get(0).contains("SHA-256"));
+        ScriptRow old = store.rows.get("mwitools");
+        assertEquals("old code must survive a failed seed", "OLD-CODE-mwitools", old.code);
+        assertEquals("26.4.27", old.version);
+        assertEquals(false, old.enabled);
+        assertEquals("failed seed must not store resources",
+                0, store.resources.getOrDefault("mwitools", new ArrayList<>()).size());
+        // The other five scripts are still seeded; MWITools' old row is untouched.
+        assertEquals(5, result.written.size());
+        assertEquals(5, store.saveCalls);
+        assertFalse(result.written.contains("mwitools"));
+    }
+
+    @Test
+    public void unmappedResourceFailsThatScript() throws Exception {
+        Path root = assetsDir();
+        FakeStore store = new FakeStore();
+        BuiltinSeeder.AssetSource extraResource = path -> {
+            String text = fileAssets(root).read(path);
+            if (path.endsWith("scripts/mwitools.user.js")) {
+                text = text.replaceFirst("// ==/UserScript==",
+                        "// @resource missingRes https://missing.example.test/x.json\n"
+                                + "// ==/UserScript==");
+            }
+            return text;
+        };
+        BuiltinSeeder.Result result = BuiltinSeeder.seed(
+                ScriptCatalog.SOURCES, extraResource, store);
+
+        assertFalse(result.isOk());
+        assertEquals(1, result.errors.size());
+        assertTrue(result.errors.get(0), result.errors.get(0).contains("mwitools"));
+        assertTrue(result.errors.get(0), result.errors.get(0).contains("@resource"));
+        assertFalse(result.written.contains("mwitools"));
+        assertEquals(5, result.written.size());
+        assertNull(store.rows.get("mwitools"));
+    }
+
+    @Test
     public void requireMapParsesAllSixUrlsAndPointsAtExistingAssets() throws Exception {
         Path root = assetsDir();
         String text = new String(Files.readAllBytes(
@@ -328,6 +434,21 @@ public class BuiltinSeederTest {
     }
 
     @Test
+    public void resourceMapParsesMwiCombatUrlAndPointsAtExistingAsset() throws Exception {
+        Path root = assetsDir();
+        String text = new String(Files.readAllBytes(
+                root.resolve("scripts/resource-map.txt")), StandardCharsets.UTF_8);
+        Map<String, String> map = BuiltinSeeder.parseResourceMap(text);
+        assertEquals(1, map.size());
+        assertEquals("scripts/resources/mwiCombat.json", map.get(RESOURCE_URL));
+        Path asset = root.resolve(map.get(RESOURCE_URL));
+        assertTrue("asset missing: " + asset, Files.isRegularFile(asset));
+        byte[] bytes = Files.readAllBytes(asset);
+        assertEquals(387_249, bytes.length);
+        assertTrue(HashUtil.verifySha256Base64(bytes, RESOURCE_SHA));
+    }
+
+    @Test
     public void grantAndMatchListsAreSerializedAsJsonStringArrays() throws Exception {
         Path root = assetsDir();
         FakeStore store = new FakeStore();
@@ -344,7 +465,7 @@ public class BuiltinSeederTest {
     @Test
     public void seederNeverTouchesGmValuesBecauseItsStoreInterfaceHasNoValueMethods() {
         // Structural guarantee: the only persistence operation exposed to the seeder is
-        // saveInstalled(row, requires). GM values live in script_values, which this
+        // saveInstalled(row, requires, resources). GM values live in script_values, which this
         // interface cannot reach; the SQL UPDATE in ScriptStore.saveInstalled does not
         // touch script_values either.
         for (java.lang.reflect.Method m : BuiltinSeeder.Store.class.getDeclaredMethods()) {

@@ -15,14 +15,17 @@ import java.util.Map;
  *
  * <p>1.2.0: the six scripts live in {@code assets/scripts/<id>.user.js} and their
  * {@code @require} bodies in {@code assets/scripts/requires/...} (URL → path mapping in
- * {@code assets/scripts/require-map.txt}). Seeding is completely offline.</p>
+ * {@code assets/scripts/require-map.txt}). {@code @resource} bodies live in
+ * {@code assets/scripts/resources/...} (URL → path mapping in
+ * {@code assets/scripts/resource-map.txt}). Seeding is completely offline.</p>
  *
  * <p>Rules:</p>
  * <ul>
  *   <li>First install: all six scripts + their requires are written; enabled defaults to
  *       true.</li>
  *   <li>Upgrade from a 1.1.x online install: when the SHA-256 fingerprint of the bundled
- *       bundle (script + requires) differs from what is stored, the code/meta/requires are
+ *       bundle (script + requires + resources) differs from what is stored, the
+ *       code/meta/requires/resources are
  *       replaced with the bundled version. The caller-visible {@code enabled} state, order
  *       and the separate GM value table are preserved (the store never deletes values, and
  *       the seeder carries the old row's enabled flag/order forward).</li>
@@ -34,6 +37,7 @@ import java.util.Map;
 final class BuiltinSeeder {
 
     static final String REQUIRE_MAP_ASSET = "scripts/require-map.txt";
+    static final String RESOURCE_MAP_ASSET = "scripts/resource-map.txt";
 
     interface AssetSource {
         /** Reads a UTF-8 asset; throws when the asset does not exist. */
@@ -43,7 +47,8 @@ final class BuiltinSeeder {
     interface Store {
         ScriptRow loadMeta(String id);
 
-        void saveInstalled(ScriptRow row, List<RequireRow> requires);
+        void saveInstalled(ScriptRow row, List<RequireRow> requires,
+                           List<ResourceRow> resources);
     }
 
     static final class Result {
@@ -73,10 +78,17 @@ final class BuiltinSeeder {
     static Result seed(List<ScriptCatalog.Source> sources, AssetSource assets, Store store) {
         Result result = new Result();
         Map<String, String> requireMap;
+        Map<String, String> resourceMap;
         try {
             requireMap = parseRequireMap(assets.read(REQUIRE_MAP_ASSET));
         } catch (Throwable t) {
             result.errors.add("require-map: " + ErrorText.describe(t));
+            return result;
+        }
+        try {
+            resourceMap = parseResourceMap(assets.read(RESOURCE_MAP_ASSET));
+        } catch (Throwable t) {
+            result.errors.add("resource-map: " + ErrorText.describe(t));
             return result;
         }
 
@@ -101,7 +113,22 @@ final class BuiltinSeeder {
                     requires.add(new RequireRow(spec.url, reqCode));
                 }
 
-                String hash = bundleHash(code, requires);
+                List<ResourceRow> resources = new ArrayList<>();
+                for (ResourceSpec spec : meta.resources) {
+                    String assetPath = resourceMap.get(spec.url);
+                    if (assetPath == null) {
+                        throw new IOException("未内置 @resource: " + spec.name + " " + spec.url);
+                    }
+                    String resCode = assets.read(assetPath);
+                    if (spec.sha256Base64 != null
+                            && !HashUtil.verifySha256Base64(
+                            resCode.getBytes(StandardCharsets.UTF_8), spec.sha256Base64)) {
+                        throw new IOException("@resource SHA-256 校验失败: " + spec.name);
+                    }
+                    resources.add(new ResourceRow(spec.name, spec.url, resCode));
+                }
+
+                String hash = bundleHash(code, requires, resources);
                 ScriptRow cur = store.loadMeta(src.id);
                 if (cur != null && cur.installed && hash.equals(cur.bundleHash)) {
                     result.unchanged.add(src.id);
@@ -133,7 +160,7 @@ final class BuiltinSeeder {
                 row.enabled = cur == null || cur.enabled;
                 row.lastCheckedAt = cur != null ? cur.lastCheckedAt : 0L;
 
-                store.saveInstalled(row, requires);
+                store.saveInstalled(row, requires, resources);
                 result.written.add(src.id);
             } catch (Throwable t) {
                 result.errors.add(src.id + ": " + ErrorText.describe(t));
@@ -144,6 +171,15 @@ final class BuiltinSeeder {
 
     /** Parses the URL → asset path map (one tab/whitespace-separated pair per line). */
     static Map<String, String> parseRequireMap(String text) {
+        return parseAssetMap(text);
+    }
+
+    /** Same URL → asset path format as {@link #parseRequireMap}, for {@code @resource}. */
+    static Map<String, String> parseResourceMap(String text) {
+        return parseAssetMap(text);
+    }
+
+    private static Map<String, String> parseAssetMap(String text) {
         Map<String, String> map = new LinkedHashMap<>();
         if (text == null) {
             return map;
@@ -176,8 +212,17 @@ final class BuiltinSeeder {
      * SHA-256 (Base64) over a canonical byte stream: a version tag, the script code and
      * each require URL + code in order. Any change to the bundled script or any @require
      * body changes the fingerprint and forces a re-seed.
+     *
+     * <p>Resources are appended in a separate segment only when non-empty, so scripts
+     * without {@code @resource} keep the exact v1 fingerprint and are not re-written when
+     * the resource support was added.</p>
      */
     static String bundleHash(String code, List<RequireRow> requires) {
+        return bundleHash(code, requires, null);
+    }
+
+    static String bundleHash(String code, List<RequireRow> requires,
+                             List<ResourceRow> resources) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             md.update("mwi-builtin-bundle-v1\n".getBytes(StandardCharsets.UTF_8));
@@ -191,6 +236,21 @@ final class BuiltinSeeder {
                     md.update(String.valueOf(r.code == null ? "" : r.code)
                             .getBytes(StandardCharsets.UTF_8));
                     md.update((byte) 3);
+                }
+            }
+            if (resources != null && !resources.isEmpty()) {
+                md.update("mwi-builtin-resources-v1\n".getBytes(StandardCharsets.UTF_8));
+                for (ResourceRow r : resources) {
+                    md.update((byte) 4);
+                    md.update(String.valueOf(r.name == null ? "" : r.name)
+                            .getBytes(StandardCharsets.UTF_8));
+                    md.update((byte) 5);
+                    md.update(String.valueOf(r.url == null ? "" : r.url)
+                            .getBytes(StandardCharsets.UTF_8));
+                    md.update((byte) 6);
+                    md.update(String.valueOf(r.code == null ? "" : r.code)
+                            .getBytes(StandardCharsets.UTF_8));
+                    md.update((byte) 7);
                 }
             }
             return Base64.getEncoder().encodeToString(md.digest());

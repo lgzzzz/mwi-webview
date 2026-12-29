@@ -50,6 +50,7 @@ public final class MetaParser {
         List<String> matches = new ArrayList<>();
         List<String> localeNames = new ArrayList<>();
         Map<String, RequireSpec> requires = new LinkedHashMap<>();
+        Map<String, ResourceSpec> resources = new LinkedHashMap<>();
         StringBuilder raw = new StringBuilder();
         boolean closed = false;
         int end = Math.min(lines.length, start + SCAN_LIMIT);
@@ -144,6 +145,16 @@ public final class MetaParser {
                     }
                     break;
                 }
+                case "resource": {
+                    if (!value.isEmpty()) {
+                        ResourceSpec spec = parseResource(value);
+                        // First declaration of a name wins, like @require dedup by URL.
+                        if (!resources.containsKey(spec.name)) {
+                            resources.put(spec.name, spec);
+                        }
+                    }
+                    break;
+                }
                 default:
                     // @connect, @exclude, @noframes, @name:xx, @description:xx ... are not
                     // needed by the engine at runtime.
@@ -180,6 +191,7 @@ public final class MetaParser {
                 grants,
                 matches,
                 new ArrayList<>(requires.values()),
+                new ArrayList<>(resources.values()),
                 raw.toString());
     }
 
@@ -240,6 +252,28 @@ public final class MetaParser {
             }
         }
         return new RequireSpec(v, hash, value.trim());
+    }
+
+    /**
+     * Parses one {@code @resource} value: {@code <name> <url>[#sha256-<base64>]}.
+     * The URL fragment / trailing hash follows the same rules as {@code @require}.
+     */
+    public static ResourceSpec parseResource(String value) {
+        if (value == null) {
+            throw new IllegalArgumentException("@resource 为空");
+        }
+        String v = value.trim();
+        int sp = firstWhitespace(v);
+        if (sp < 1) {
+            throw new IllegalArgumentException("@resource 缺少 URL");
+        }
+        String name = v.substring(0, sp).trim();
+        String rest = v.substring(sp + 1).trim();
+        if (rest.isEmpty()) {
+            throw new IllegalArgumentException("@resource 缺少 URL");
+        }
+        RequireSpec target = parseRequire(rest);
+        return new ResourceSpec(name, target.url, target.sha256Base64, value.trim());
     }
 
     private static String stripComment(String rawLine) {

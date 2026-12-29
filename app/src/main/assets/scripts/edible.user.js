@@ -2,7 +2,7 @@
 // @name         [银河奶牛]食用工具
 // @name:en      Edible Tools
 // @namespace    http://tampermonkey.net/
-// @version      0.515
+// @version      0.516
 // @description  开箱记录、箱子期望、离线统计、公会钉钉、食物警察、掉落追踪、强化统计、地牢计算
 // @description:en  Chest log, chest value, offline stats, guild XP, food monitor, drop tracking, enhancement stats
 // @author       Truth_Light
@@ -3950,7 +3950,7 @@
 
                     const processDrops = (drops, isRare) => {
                         for (const drop of drops) {
-                            const difficultyTierMultiplier = 1 + 0.1 * diffTier
+                            const difficultyTierMultiplier = 1 + 0.2 * diffTier
                             const rateMultiplier = isRare ? rareDropRateMultiplier : commonDropRateMultiplier;
                             const actualRate = Math.min((drop.掉落几率+drop.难度掉率*diffTier) * rateMultiplier * difficultyTierMultiplier, 1);
                             if (actualRate<0) continue;
@@ -5652,7 +5652,7 @@
                 const maxCount = drop.maxCount || 1;
 
                 let dropRate = Math.max(baseRate + (difficulty * ratePerTier), 0);
-                dropRate = Math.min(dropRate * (1 + 0.1 * difficulty), 1);
+                dropRate = Math.min(dropRate * (1 + 0.2 * difficulty), 1);
 
                 const avgCount = (minCount + maxCount) / 2;
 

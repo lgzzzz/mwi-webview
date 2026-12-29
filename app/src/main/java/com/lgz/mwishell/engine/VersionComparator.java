@@ -14,7 +14,7 @@ import java.util.Locale;
  * (e.g. {@code 1.0.0-beta &lt; 1.0.0}); trailing zero numeric tokens are ignored so
  * {@code 1.0} equals {@code 1.0.0}. Build metadata after "+" is ignored.</p>
  *
- * <p>The six current sources use purely numeric versions ({@code 0.515}, {@code 26.4.25},
+ * <p>The six current sources use purely numeric versions ({@code 0.516}, {@code 26.4.28},
  * ...); the extra rules just keep the comparator well behaved for ordinary greasyfork
  * version schemes.</p>
  */

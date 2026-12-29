@@ -14,7 +14,7 @@ import java.nio.file.Paths;
 
 /**
  * Regression guard for the 1.2.0 CursorWindow crash: after the mwi-ui MWITools changes
- * the bundled script is 2,104,117 bytes, which is larger than Android's ~2MB
+ * the bundled script is 2,079,868 bytes, which is larger than Android's ~2MB
  * CursorWindow. A plain {@code SELECT code} therefore threw SQLiteBlobTooBigException
  * and MWITools never ran.
  *
@@ -68,11 +68,25 @@ public class CursorWindowChunkingGuardTest {
     }
 
     @Test
+    public void loadResourcesAlsoReadsCodeInChunksInPositionOrder() throws Exception {
+        String src = storeSource();
+        assertFalse("whole-row resources code SELECT must be gone",
+                src.contains("SELECT name, url, code FROM resources"));
+        assertTrue(src.contains(
+                "SELECT position, name, url, length(code) FROM resources WHERE script_id = ?"));
+        assertTrue(src.contains("SELECT substr(code, ?, ?) FROM resources"));
+        String load = src.substring(src.indexOf("List<ResourceRow> loadResources("));
+        int end = load.indexOf("\n    }");
+        assertTrue("loadResources must read in position order",
+                load.substring(0, end).contains("ORDER BY position ASC"));
+    }
+
+    @Test
     public void chunkSizeStaysFarBelowTheCursorWindowLimit() {
         // Worst case 4 UTF-8 bytes per character: 256K chars = 1MB < 2MB CursorWindow.
         assertTrue((long) CHUNK * 4 < 2L * 1024 * 1024);
-        // ...while still requiring at least two reads for the 2,104,117-byte MWITools.
-        assertTrue(2_104_117L > CHUNK);
+        // ...while still requiring at least two reads for the 2,079,868-byte MWITools.
+        assertTrue(2_079_868L > CHUNK);
     }
 
     @Test
