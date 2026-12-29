@@ -106,8 +106,8 @@ tools/emulator.sh stop
 - 上一版 1.4.0 的本地 release 产物保留为 `dist/mwi-shell-1.4.0.apk`（7,419,618 B；SHA-256
   `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`，未改动），作为验证应用内自更新的基线。
 - QA 验收（2026-12-28，Android 15 / API 35 模拟器）：1.4.0 基线 **PASS**
-  （[qa/ADDENDUM-1.4.0.md](qa/ADDENDUM-1.4.0.md)），1.4.1 应用内更新端到端 **PASS**
-  （[qa/ADDENDUM-1.4.1.md](qa/ADDENDUM-1.4.1.md)）；1.4.1 已安装 APK 的大小 / SHA-256 与清单及本地
+  （[releases/1.4.0.md](releases/1.4.0.md)），1.4.1 应用内更新端到端 **PASS**
+  （[releases/1.4.1.md](releases/1.4.1.md)）；1.4.1 已安装 APK 的大小 / SHA-256 与清单及本地
   `dist` 产物一致（`docs/qa/evidence/app-update/62-1.4.1-installed-verify.txt`，本机证据）。
 - 1.4.0 的应用更新实现与校验约定见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「应用自更新」；新增
   `com.lgz.mwishell.update` 纯 JVM 单测 55 项（见 [TESTING.md](TESTING.md)）。

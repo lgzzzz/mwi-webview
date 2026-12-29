@@ -45,4 +45,4 @@
 gesture mode2、system light、font_scale 1.0、wm 1080x2400；airplane off；安装 release 1.2.0。
 
 ## 证据目录
-`docs/qa/evidence/addendum120/`；报告 `docs/qa/ADDENDUM-1.2.0.md`。
+`docs/qa/evidence/addendum120/`；报告 `docs/releases/1.2.0.md`。

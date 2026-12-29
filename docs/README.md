@@ -1,8 +1,8 @@
 # 文档索引
 
-本目录保存项目的使用、构建与维护文档；产品说明在根 [README.md](../README.md)，版本变更见
-[CHANGELOG.md](../CHANGELOG.md)。设计依据在 [designs/](designs/README.md)，各版本 QA 验收记录与
-辅助脚本在 [qa/](qa/README.md)。
+本目录保存项目的使用、构建与维护文档；产品说明在根 [README.md](../README.md)，各版本的变更记录与
+QA 验收在 `releases/`（如 [1.5.0 发布文档](releases/1.5.0.md)），[CHANGELOG.md](../CHANGELOG.md)
+为版本索引。设计依据在 [designs/](designs/README.md)，QA 验收计划与辅助脚本在 [qa/](qa/README.md)。
 
 ## 文档
 
@@ -18,9 +18,9 @@
 | [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md) | 无法归属伤害的归因规则、边界、合成测试与未验证风险 |
 | [designs/README.md](designs/README.md) | 下拉操作区设计稿 v1：设计板、单图、可编辑 HTML 与重渲染 |
 | [designs/TOP-SAFE-AREA.md](designs/TOP-SAFE-AREA.md) | 顶部安全区设计稿 v1：三态、设置面板与重渲染 |
-| [qa/ADDENDUM-1.5.0.md](qa/ADDENDUM-1.5.0.md) | 1.5.0 验收（启动日志实时上传与 `lgz` 托管，PASS） |
-| [qa/README.md](qa/README.md) | QA 报告、验收计划、辅助脚本与本地证据说明 |
-| [CHANGELOG.md](../CHANGELOG.md) | 版本变更记录 |
+| [releases/1.5.0.md](releases/1.5.0.md) | 1.5.0 发布文档：变更记录与 QA 验收（启动日志实时上传与 `lgz` 托管，PASS）；各版本发布文档在 `releases/` |
+| [qa/README.md](qa/README.md) | QA 验收计划、辅助脚本与本地证据说明 |
+| [CHANGELOG.md](../CHANGELOG.md) | 版本索引（各版本发布文档见 `releases/`） |
 
 ## 仓库工具与配置
 

@@ -28,12 +28,12 @@ SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 
 和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；已发布版本升级
 请使用 1.4.1。
 **1.5.0 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
-「验证与开发」及 [ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)）：合并后最终构建冷启动约
+「验证与开发」及 [1.5.0 发布文档](docs/releases/1.5.0.md)）：合并后最终构建冷启动约
 7.18 s 完成并继续补发后台步骤；服务停机、systemd 自动重启与原更新通道完整回归在合并前验收
 覆盖，未在合并后重测。
 1.4.1 是用于验证应用内自更新的新版本，包含 1.4.0 全部能力（版本号更高）。**1.4.1 与 1.4.0 的 QA
 验收结论均为 PASS**（2026-12-28，Android 15 / API 35 模拟器；详见「验证与开发」及
-[ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md)、[ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md)）：
+[1.4.1 发布文档](docs/releases/1.4.1.md)、[1.4.0 发布文档](docs/releases/1.4.0.md)）：
 1.4.0 验证同签名覆盖安装、九项菜单与检查更新超时失败 / 重试 / 关闭；1.4.1 在 1.4.0 上经应用内
 “检查应用更新”从远程主机下载 7,419,622 字节 APK、校验后经系统安装器覆盖升级成功。
 1.4.0 是上一版（versionCode 15，首个包含应用自更新能力的版本，本机产物
@@ -376,11 +376,12 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 ## 验证与开发
 
-`docs/qa/REPORT.md` 记录最初的逐项验收与实测证据。`docs/qa/` 下的报告与脚本保留在仓库中；
-`docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
+`docs/releases/1.0.0.md` 记录最初的逐项验收与实测证据；各版本的变更记录与 QA 验收已合并到
+`docs/releases/<版本>.md`（版本索引见 [CHANGELOG.md](CHANGELOG.md)）。`docs/qa/` 下的验收计划与脚本
+保留在仓库中；`docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
 
 **1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
-API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/ADDENDUM-1.5.0.md)。
+API 35 模拟器，2026-12-29），详见 [docs/releases/1.5.0.md](docs/releases/1.5.0.md)。
 本机证据分两轮（均被 gitignore、仅本机保留）：最终合并后回归在
 `docs/qa/evidence/startup-log-hosting-merge/SUMMARY.md`（35 个证据文件），合并前完整验收在
 `docs/qa/evidence/startup-log-hosting/SUMMARY.md`（45 个证据文件，历史）：
@@ -423,7 +424,7 @@ API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/AD
   debug 包，以上停机、自动重启与更新通道完整回归未在合并后重测。
 
 **1.4.1 的 QA 验收结论为 PASS**（应用内自更新端到端，Android 15 / API 35 模拟器，2026-12-28），
-详见 [docs/qa/ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md) 与本机证据
+详见 [docs/releases/1.4.1.md](docs/releases/1.4.1.md) 与本机证据
 `docs/qa/evidence/app-update/50-e2e-update-report.md`（证据目录被 gitignore，仅本机保留）：
 
 - 在 `emulator-5554`（Android 15 / API 35，WebView 124.0.6367.219）上，1.4.0 通过
@@ -441,10 +442,10 @@ API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/AD
   1.4.1（versionCode 16）”，“关于”显示版本 1.4.1，无崩溃 / ANR。
 - 本次 QA 仅覆盖 Android 15 / API 35 模拟器上的主成功路径（另含 1.4.0 的检查超时失败态）；未在
   真机、API 26–28 真机或其它 ROM 验证，取消下载 / 断网 / 校验失败 / 拒绝授权 / 进程回收等异常分支
-  未端到端实测；证据与限制见 addendum。
+  未端到端实测；证据与限制见 [docs/releases/1.4.1.md](docs/releases/1.4.1.md)。
 
 **1.4.0 的 QA 验收结论为 PASS**（应用自更新基线，Android 15 / API 35 模拟器，2026-12-28），详见
-[docs/qa/ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md) 与本机证据
+[docs/releases/1.4.0.md](docs/releases/1.4.0.md) 与本机证据
 `docs/qa/evidence/app-update/40-1.4.0-baseline-report.md`：
 
 - 从 1.2.1（versionCode 13）以同一 release 签名 `adb install -r` 覆盖安装
@@ -477,22 +478,22 @@ API 35 模拟器，2026-12-29），详见 [docs/qa/ADDENDUM-1.5.0.md](docs/qa/AD
 - 更新 UI 只提供中文文案；下载与校验在单线程后台执行，回调切回主线程；Activity 销毁时清除监听并
   关闭对话框。独立审查的低优先级后续项（下载整体 / 停滞时长上限、恢复待安装状态前预哈希、关键
   pending 标记改用 `commit()`、少量主线程清理 IO、补边界单测、文档措辞 / 注释）未纳入 1.4.1，
-  记录在 [ADDENDUM-1.4.1.md](docs/qa/ADDENDUM-1.4.1.md) 的「独立审查与后续改进」；QA 观察到的
-  检查失败文案重复记在 [ADDENDUM-1.4.0.md](docs/qa/ADDENDUM-1.4.0.md) 的「观察与局限」。
+  记录在 [1.4.1 发布文档](docs/releases/1.4.1.md) 的「独立审查与后续改进」；QA 观察到的
+  检查失败文案重复记在 [1.4.0 发布文档](docs/releases/1.4.0.md) 的「观察与局限」。
 
 **1.3.0 的 QA 验收结论为 PASS**（历史），详见
-[docs/qa/ADDENDUM-1.3.0.md](docs/qa/ADDENDUM-1.3.0.md)（新增启动日志；JUnit 64 项 / Node 19 项，
+[docs/releases/1.3.0.md](docs/releases/1.3.0.md)（新增启动日志；JUnit 64 项 / Node 19 项，
 Android 15 / API 35 模拟器冷启动、自动/点击收起、重新载入与 M1 边界修复复验）。
 **1.2.1 的 QA 验收结论为 PASS**（历史），详见
-[docs/qa/ADDENDUM-1.2.1.md](docs/qa/ADDENDUM-1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
+[docs/releases/1.2.1.md](docs/releases/1.2.1.md)（Android 15 / API 35 模拟器、WebView 124、
 release 冷启动实测）。1.2.0 的验收为 **FAIL**：内置 MWITools 的 2,104,117 B 正文整行读取超过
 Android CursorWindow 的约 2MB 上限，`SQLiteBlobTooBigException` 导致 MWITools 没有运行；
-1.2.1 改为分块读取后通过（[docs/qa/ADDENDUM-1.2.0.md](docs/qa/ADDENDUM-1.2.0.md)，仅作 FAIL 历史）。
-更早的历史：[docs/qa/ADDENDUM-1.1.6.md](docs/qa/ADDENDUM-1.1.6.md)（长按 guard，PASS）、
-[docs/qa/ADDENDUM-1.1.5.md](docs/qa/ADDENDUM-1.1.5.md)（PASS）、
-[docs/qa/ADDENDUM-1.1.4.md](docs/qa/ADDENDUM-1.1.4.md)（FAIL）、
-[docs/qa/ADDENDUM-1.1.3.md](docs/qa/ADDENDUM-1.1.3.md)（PASS），更早见
-[docs/qa/ADDENDUM-1.0.3.md](docs/qa/ADDENDUM-1.0.3.md)。
+1.2.1 改为分块读取后通过（[docs/releases/1.2.0.md](docs/releases/1.2.0.md)，仅作 FAIL 历史）。
+更早的历史：[docs/releases/1.1.6.md](docs/releases/1.1.6.md)（长按 guard，PASS）、
+[docs/releases/1.1.5.md](docs/releases/1.1.5.md)（PASS）、
+[docs/releases/1.1.4.md](docs/releases/1.1.4.md)（FAIL）、
+[docs/releases/1.1.3.md](docs/releases/1.1.3.md)（PASS），更早见
+[docs/releases/1.0.3.md](docs/releases/1.0.3.md)。
 
 1.3.0 的历史验证覆盖：启动日志面板（处理项清单 / 当前项 / 每项耗时 / 实时总耗时 / 后台检查灰显）、
 2 秒自动收起与点击收起、`EXTRA_RELOAD` 重新载入新一轮、M1 边界（`onPageFinished` 等待脚本期间
@@ -513,14 +514,14 @@ tools/build.sh test   # JUnit 157 + Node bootstrap 19 + server Python 39（1 项
 后台版本检查若在启动完成后才结束，完成态面板不会刷新该行；慢网络下 `onPageFinished` 可迟至约 84 秒才触发，
 期间面板一直显示“游戏页面加载”（1.3.0 时的行为；1.5.0 已改为上文 DOM-ready 完成边界与 15 秒兜底）；
 页面错误层 / 渲染进程崩溃 / seed 失败路径为
-静态审查与既有单测覆盖，未在模拟器动态触发。其余限制沿用 [1.2.1 QA 报告](docs/qa/ADDENDUM-1.2.1.md)：
+静态审查与既有单测覆盖，未在模拟器动态触发。其余限制沿用 [1.2.1 发布文档](docs/releases/1.2.1.md)：
 **未登录真实游戏**，
 未登录首页没有 `.GamePage_*` DOM，`#mwitools-procurement-host` 不会挂载（character-scope），
 真实 React 游戏 DOM、真实 WebSocket 战斗消息下的归因与 DPS 汇总未验证（harness 是 jsdom +
 合成向量）；30 分钟后台定时检查 / 跨进程去重未实测；seed 失败路径只在 JUnit 覆盖；三键导航
 切换只做了短时边界验证；网络恢复后首次重试曾短暂出现 “Webpage not available”，随后成功，
 未判定为回归。更早的后台计时保持（1.1.3）、1.1.5 的安全区端点和 Android 版本/ROM 覆盖等
-未测项以对应历史 QA 报告为准。
+未测项以对应版本的发布文档为准。
 
 从源码构建（新电脑的环境准备见 [docs/CONTINUE.md](docs/CONTINUE.md)；原始开发机工具链见
 [docs/BUILD.md](docs/BUILD.md)）：

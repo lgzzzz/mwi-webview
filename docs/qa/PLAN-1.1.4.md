@@ -38,7 +38,7 @@ adb -s emulator-5554 shell cmd overlay disable com.android.internal.systemui.nav
 
 ## 证据
 
-`docs/qa/evidence/addendum114/`；报告 `docs/qa/ADDENDUM-1.1.4.md`。
+`docs/qa/evidence/addendum114/`；报告 `docs/releases/1.1.4.md`。
 
 ## 追加：下拉触发区（task-21 rev3）
 

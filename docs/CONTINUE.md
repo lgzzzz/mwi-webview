@@ -84,10 +84,10 @@ tools/emulator.sh boot
 - [TESTING.md](TESTING.md)：测试说明
 - [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md)：DPS 归因规则、边界与合成测试
 - [qa/README.md](qa/README.md)：QA 文档结构与本地证据说明
-- [qa/ADDENDUM-1.4.1.md](qa/ADDENDUM-1.4.1.md)：1.4.1 应用内自更新端到端 QA 验收记录（当前，PASS）
-- [qa/ADDENDUM-1.4.0.md](qa/ADDENDUM-1.4.0.md)：1.4.0 应用自更新基线 QA 验收记录（PASS）
-- [qa/ADDENDUM-1.3.0.md](qa/ADDENDUM-1.3.0.md)：1.3.0 QA 验收记录（历史）
-- [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)：1.2.1 QA 验收记录（历史）
+- [releases/1.4.1.md](releases/1.4.1.md)：1.4.1 应用内自更新端到端 QA 验收记录（当前，PASS）
+- [releases/1.4.0.md](releases/1.4.0.md)：1.4.0 应用自更新基线 QA 验收记录（PASS）
+- [releases/1.3.0.md](releases/1.3.0.md)：1.3.0 QA 验收记录（历史）
+- [releases/1.2.1.md](releases/1.2.1.md)：1.2.1 QA 验收记录（历史）
 - [designs/README.md](designs/README.md)：设计稿
 
 ## 当前状态
@@ -101,11 +101,11 @@ tools/emulator.sh boot
   更多 → 检查应用更新）。**1.4.0 与 1.4.1 的 QA 验收结论均为 PASS**（Android 15 / API 35 模拟器，
   2026-12-28）：1.4.0 基线验证同签名覆盖安装、九项菜单与检查超时失败 / 重试 / 关闭；1.4.1 端到端
   验证 1.4.0 → 检查应用更新 → 远程下载 7,419,622 字节 APK → 未知来源授权 → 系统安装器确认覆盖
-  升级 → 冷启动与再次检查“已是最新版本”。详见 [qa/ADDENDUM-1.4.0.md](qa/ADDENDUM-1.4.0.md)、
-  [qa/ADDENDUM-1.4.1.md](qa/ADDENDUM-1.4.1.md)；实现与校验约定见
+  升级 → 冷启动与再次检查“已是最新版本”。详见 [releases/1.4.0.md](releases/1.4.0.md)、
+  [releases/1.4.1.md](releases/1.4.1.md)；实现与校验约定见
   [ARCHITECTURE.md](ARCHITECTURE.md) 的「应用自更新」。未覆盖真机、API 26–28 真机与取消下载 / 断网 /
   校验失败 / 拒绝授权 / 进程回收等异常分支；证据在本地 `docs/qa/evidence/app-update/`（gitignored）。
 - 1.3.0 的 QA 验收结论为 PASS（历史；启动日志；Android 15 / API 35 模拟器、WebView 124 冷启动实测），
-  详见 [qa/ADDENDUM-1.3.0.md](qa/ADDENDUM-1.3.0.md)。1.2.1 的 QA 验收为 PASS（历史），详见
-  [qa/ADDENDUM-1.2.1.md](qa/ADDENDUM-1.2.1.md)。各版本 QA 摘要见
+  详见 [releases/1.3.0.md](releases/1.3.0.md)。1.2.1 的 QA 验收为 PASS（历史），详见
+  [releases/1.2.1.md](releases/1.2.1.md)。各版本 QA 摘要见
   [README](../README.md) 的「验证与开发」。

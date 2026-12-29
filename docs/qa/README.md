@@ -1,26 +1,23 @@
 # QA 文档与本地证据
 
-本目录（`docs/qa/`）保存各版本的 QA 报告、验收计划与辅助脚本，随仓库保留；工程整体结构见
+本目录（`docs/qa/`）保存各版本的 QA 验收计划与辅助脚本，随仓库保留；各版本 QA 验收记录已合并到
+`docs/releases/<版本>.md`（版本索引见根 [CHANGELOG.md](../../CHANGELOG.md)），工程整体结构见
 [docs/README.md](../README.md)。验收过程中的截图、日志和数据库放在 `docs/qa/evidence/`，
 仅本机保留、被 `.gitignore` 忽略，不入库。
 
-下文命令与历史报告中的路径均以仓库根为当前目录（例如 `docs/qa/apk_static_check.mjs`、`dist/...`）。
+下文命令与发布文档中历史验收记录的路径均以仓库根为当前目录（例如 `docs/qa/apk_static_check.mjs`、`dist/...`）。
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
-| [REPORT.md](REPORT.md) | 最初的独立 QA 报告（1.0.0）：逐项验收、可重复命令与实测证据 |
-| [ADDENDUM-1.5.0.md](ADDENDUM-1.5.0.md) | 当前最新验收（**PASS**，2026-12-29）：合并后最终回归（157 测试、7.18 s 完成边界、后台步骤完成后补发、查看页 / API、令牌扫描）+ 合并前完整验收（合并前查看页、停机不阻塞、用户级 systemd 自动重启与原更新通道回归）；debug 构建，Android 15 / API 35 模拟器 |
-| [ADDENDUM-1.4.1.md](ADDENDUM-1.4.1.md) | 1.4.1 验收（**PASS**，2026-12-28）：1.4.0 → 1.4.1 应用内检查更新、远程下载校验、未知来源授权与系统安装器覆盖升级（Android 15 / API 35 模拟器） |
-| [ADDENDUM-1.4.0.md](ADDENDUM-1.4.0.md) | 1.4.0 基线验收（**PASS**，2026-12-28）：1.2.1 同签名覆盖安装、九项菜单、18080 未放行时检查超时失败 / 重试 / 关闭（Android 15 / API 35 模拟器） |
-| `ADDENDUM-*.md` | 更早版本验收补充：1.0.1、1.0.3、1.1.3、1.1.4、1.1.5、1.1.6、1.2.0、1.2.1、1.3.0（最近历史为 [ADDENDUM-1.3.0.md](ADDENDUM-1.3.0.md)，PASS，启动日志；1.2.0 是 FAIL 中间版） |
 | [PLAN.md](PLAN.md) | 最初的 QA 计划与验收清单 |
 | [PLAN-1.1.4.md](PLAN-1.1.4.md)、[PLAN-1.2.0.md](PLAN-1.2.0.md) | 对应版本的验收准备 |
 
-旧版报告与 addendum 原样保留，作为历史记录；当前验收结论以 1.5.0 为准（1.4.1、1.4.0 历史
-版本同为 PASS；1.5.0 合并后回归与合并前完整验收均为 PASS，仅验收 debug 构建，最终 debug 包
-10,079,021 字节 / SHA-256 `a15247b7…9fb2f`；未构建 release、未发布到 `update.json`）。
+各版本 QA 验收记录已合并到 `docs/releases/<版本>.md`（1.0.0–1.5.0，版本索引见根
+[CHANGELOG.md](../../CHANGELOG.md)）；当前验收结论以 [1.5.0 发布文档](../releases/1.5.0.md) 为准
+（1.4.1、1.4.0 历史版本同为 PASS；1.5.0 合并后回归与合并前完整验收均为 PASS，仅验收 debug 构建，
+最终 debug 包 10,079,021 字节 / SHA-256 `a15247b7…9fb2f`；未构建 release、未发布到 `update.json`）。
 
 ## 脚本
 
@@ -36,8 +33,8 @@
 ## 本地证据
 
 `docs/qa/evidence/` 是验收时采集的本地证据（截图、日志、数据库等），被 `.gitignore` 忽略，不随仓库分发。
-克隆仓库后该目录不存在；报告与 addendum 中引用的 `docs/qa/evidence/...` 路径（以及其下的
-`01_hashes.txt` 等文件名）在克隆仓库中无法打开，需要时按对应报告中的命令在本机重新采集。
+克隆仓库后该目录不存在；发布文档中引用的 `docs/qa/evidence/...` 路径（以及其下的
+`01_hashes.txt` 等文件名）在克隆仓库中无法打开，需要时按对应发布文档中的命令在本机重新采集。
 
 1.4.0 / 1.4.1 的验收证据在本机 `docs/qa/evidence/app-update/`：`00`–`12` 为 1.2.1 准备，`20`–`40`
 为 1.4.0 基线（[40-1.4.0-baseline-report.md](evidence/app-update/40-1.4.0-baseline-report.md)），
@@ -58,4 +55,4 @@
 
 合并后回归未重测停机 / 恢复、systemd 自动重启与主机重启，相关覆盖仅来自合并前验收；
 `reload` / `renderer_rebuild` reason 在两轮均未动态验证，仅有单测与静态审查覆盖。详见
-[ADDENDUM-1.5.0.md](ADDENDUM-1.5.0.md)。
+[1.5.0 发布文档](../releases/1.5.0.md)。

@@ -4,7 +4,7 @@ Owner: qa（写作用域 `docs/qa/**`，不改产品代码）
 基线：`docs/ARCHITECTURE.md`（2026-12-24 版）+ task-4 需求描述。
 证据类型：**S**=静态源码审查，**U**=engine 单测/JVM 测试，**A**=APK 静态检查，**E**=模拟器实测（adb/logcat/screencap/UI dump），**D**=README/文档审查。
 
-状态：PASS / FAIL / PARTIAL / BLOCKED。最终逐项结果写 `docs/qa/REPORT.md`。
+状态：PASS / FAIL / PARTIAL / BLOCKED。最终逐项结果写 `docs/releases/1.0.0.md`。
 
 ## 0. 交付物与固定参数（A/S）
 
@@ -153,7 +153,7 @@ Owner: qa（写作用域 `docs/qa/**`，不改产品代码）
 4. 等待 builder APK → A 静态检查。
 5. engine 单测可用后跑 U；缺测项自行写只读临时验证（不改产品代码）。
 6. AVD 可用后 E 步骤 1–11，截图/log 存 `docs/qa/evidence/`。
-7. 写 `docs/qa/REPORT.md`（逐项 PASS/FAIL/PARTIAL/BLOCKED + 证据 + 残余风险），complete task-4。
+7. 写 `docs/releases/1.0.0.md`（逐项 PASS/FAIL/PARTIAL/BLOCKED + 证据 + 残余风险），complete task-4。
 
 ## 11. 追加：KeepAliveWebView 可见性保活（lead 2026-12-24）
 

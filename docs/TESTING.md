@@ -129,8 +129,8 @@ APK, `FileProvider`, the unknown-sources settings intent, the system installer, 
 DOM-ready/interactive startup state machine or its 15 s timeout, `PagePerf`, or
 `GmBridge`'s bundle cache/prefetch. The 1.4.0 / 1.4.1 update paths were covered by
 Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
-([ADDENDUM-1.4.0](qa/ADDENDUM-1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
-([ADDENDUM-1.4.1](qa/ADDENDUM-1.4.1.md)). QA exercised the success path (remote manifest,
+([1.4.0 release doc](releases/1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
+([1.4.1 release doc](releases/1.4.1.md)). QA exercised the success path (remote manifest,
 download with SHA-256 / size verification, unknown-sources settings round trip, system
 installer and in-place upgrade), the check-timeout failure / retry / close path and the
 “already up to date” check. It did **not** exercise cancel-download, offline mid-download,
@@ -141,7 +141,7 @@ or other vendor ROMs.
 The 1.5.0 upload path is not covered by JVM tests at the Android runtime boundary either:
 `App`/`MainActivity` wiring, network reachability, the remote viewer and the systemd unit
 were verified by Android 15 / API 35 emulator QA on 2026-12-29
-([ADDENDUM-1.5.0](qa/ADDENDUM-1.5.0.md)). That run covered live upload during a cold
+([1.5.0 release doc](releases/1.5.0.md)). That run covered live upload during a cold
 start, server downtime without blocking startup, a browser viewer session, `kill -9`
 auto-restart and the unchanged update channel. It did **not** cover a real reboot (boot
 persistence rests on `enabled` + `Linger=yes`), a release APK (no signing material in the

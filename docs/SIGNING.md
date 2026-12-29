@@ -62,7 +62,7 @@ $ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.4.1.apk | h
 `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）经 `apksigner verify`
 为 v2 签名，证书 SHA-256 与上面的指纹一致。上一版 `dist/mwi-shell-1.4.0.apk` 保留未改动。
 1.4.0 → 1.4.1 的应用内覆盖升级已由 Android 15 / API 35 模拟器端到端验收验证保持同一证书
-（[qa/ADDENDUM-1.4.1.md](qa/ADDENDUM-1.4.1.md)）。
+（[releases/1.4.1.md](releases/1.4.1.md)）。
 
 ## 重新生成（仅当确定要换签名）
 

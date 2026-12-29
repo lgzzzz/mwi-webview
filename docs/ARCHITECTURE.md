@@ -539,16 +539,16 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
 ## 构建与验证
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
-- QA 的验收报告在 `docs/qa/REPORT.md`。1.5.0 验收 **PASS**（启动日志实时上传与 `lgz` 托管；
+- QA 的验收报告在 `docs/releases/1.0.0.md`。1.5.0 验收 **PASS**（启动日志实时上传与 `lgz` 托管；
   合并后最终回归 + 合并前完整验收，debug 构建 + Android 15 / API 35 模拟器，2026-12-29）见
-  `docs/qa/ADDENDUM-1.5.0.md`；
+  `docs/releases/1.5.0.md`；
   1.4.1 验收 **PASS**（应用内自更新端到端，Android 15 /
-  API 35 模拟器，2026-12-28）见 `docs/qa/ADDENDUM-1.4.1.md`；1.4.0 基线验收 **PASS** 见
-  `docs/qa/ADDENDUM-1.4.0.md`；1.3.0 验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.3.0.md`（启动日志）；
-  1.2.1 最终验收 **PASS**（历史）见 `docs/qa/ADDENDUM-1.2.1.md`；1.2.0 为
-  **FAIL** 历史（`docs/qa/ADDENDUM-1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
+  API 35 模拟器，2026-12-28）见 `docs/releases/1.4.1.md`；1.4.0 基线验收 **PASS** 见
+  `docs/releases/1.4.0.md`；1.3.0 验收 **PASS**（历史）见 `docs/releases/1.3.0.md`（启动日志）；
+  1.2.1 最终验收 **PASS**（历史）见 `docs/releases/1.2.1.md`；1.2.0 为
+  **FAIL** 历史（`docs/releases/1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
-  各自 `docs/qa/ADDENDUM-*.md`。报告必须包含实测证据和残余风险。
+  各自 `docs/releases/<版本>.md`。报告必须包含实测证据和残余风险。
 - 自动测试：JUnit 157 项（1.4.1 的 119 项 + 主分支启动边界/并行版本检查 9 项 + 1.5.0 启动日志
   上传 26 项 + 合并整合新增 `resetStep` 监听测试 3 项；1 项可选在线源检查跳过；`tools/build.sh
   test`）+ Node bootstrap 19 项（17 项通过，2 项可选跳过；其中 `StartupTraceTest` 21 项、
@@ -564,13 +564,13 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`），1.4.0 产物保留未改动。
   1.4.0 / 1.4.1 已在 Android 15 / API 35 模拟器完成基线与应用内自更新端到端验收（见上）；未在
   真机、API 26–28 真机或其它 ROM 验证，取消下载 / 断网 / 校验失败 / 拒绝授权 / 进程回收等异常
-  分支未端到端实测。独立审查（task-7）无阻断 / 高 / 中问题，低优先级后续项见 ADDENDUM-1.4.1。
+  分支未端到端实测。独立审查（task-7）无阻断 / 高 / 中问题，低优先级后续项见 `docs/releases/1.4.1.md`。
   1.5.0 合并后最终回归（最终 debug 包）在模拟器实测冷启动约 7.18 s 完成、后台
   `page.resources` / `bg.version_check` 在完成后继续补发、查看页 / API 与 healthcheck；
   未在合并后重测停机 / 恢复、systemd `kill -9` 自动重启、`reload` / `renderer_rebuild` reason，
   也未重启主机或验证 release、真机 / 移动浏览器。其中停机不阻塞、systemd 自动重启与原更新
   通道完整回归仅由合并前完整验收（历史 debug 包）覆盖；`reload` / `renderer_rebuild` 仅有
-  单测覆盖；明文 HTTP 为既有架构限制，详见 ADDENDUM-1.5.0。
+  单测覆盖；明文 HTTP 为既有架构限制，详见 `docs/releases/1.5.0.md`。
   1.3.0 历史 QA 未登录真实游戏：未登录首页没有 `.GamePage_*` DOM，
   `#mwitools-procurement-host` 不挂载（character-scope），真实游戏 DOM / 真实战斗消息下的
   归因与 DPS 汇总未验证（harness 是 jsdom + 合成向量）；30 分钟后台检查、seed 失败路径等
