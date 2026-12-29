@@ -2,9 +2,6 @@
 <!-- The "更多" menu, opened from the pulldown action area (no toolbar any more). -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:id="@+id/action_check_updates"
-        android:title="@string/action_check_updates" />
-    <item
         android:id="@+id/action_check_app_update"
         android:title="@string/action_check_app_update" />
     <item

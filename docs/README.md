@@ -1,15 +1,16 @@
 # 文档索引
 
 本目录保存项目的使用、构建与维护文档；产品说明在根 [README.md](../README.md)，各版本的变更记录与
-QA 验收在 `releases/`（如 [1.5.0 发布文档](releases/1.5.0.md)），[CHANGELOG.md](../CHANGELOG.md)
-为版本索引。设计依据在 [designs/](designs/README.md)，QA 验收计划与辅助脚本在 [qa/](qa/README.md)。
+QA 验收在 `releases/`（最新为 [1.5.1 发布文档](releases/1.5.1.md)），
+[CHANGELOG.md](../CHANGELOG.md) 为版本索引。设计依据在 [designs/](designs/README.md)，QA 验收
+计划与辅助脚本在 [qa/](qa/README.md)。
 
 ## 文档
 
 | 文件 | 内容 |
 |---|---|
 | [README.md](../README.md) | 产品说明、安装与首次使用、启动日志实时上传、内置脚本、已知限制和从源码构建 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 架构、Engine API、运行时约定、启动日志上传/`lgz` 托管、内置脚本与版本检查 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 架构、Engine API、运行时约定、启动日志上传/`lgz` 托管、内置脚本与 seed |
 | [CONTINUE.md](CONTINUE.md) | 新电脑环境准备、克隆后验证与 release 签名恢复 |
 | [BUILD.md](BUILD.md) | 原始开发机工具链、构建命令、产物与校验 |
 | [SIGNING.md](SIGNING.md) | release 签名、私有备份恢复与验证 |
@@ -18,7 +19,8 @@ QA 验收在 `releases/`（如 [1.5.0 发布文档](releases/1.5.0.md)），[CHA
 | [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md) | 无法归属伤害的归因规则、边界、合成测试与未验证风险 |
 | [designs/README.md](designs/README.md) | 下拉操作区设计稿 v1：设计板、单图、可编辑 HTML 与重渲染 |
 | [designs/TOP-SAFE-AREA.md](designs/TOP-SAFE-AREA.md) | 顶部安全区设计稿 v1：三态、设置面板与重渲染 |
-| [releases/1.5.0.md](releases/1.5.0.md) | 1.5.0 发布文档：变更记录与 QA 验收（启动日志实时上传与 `lgz` 托管，PASS）；各版本发布文档在 `releases/` |
+| [releases/1.5.1.md](releases/1.5.1.md) | 1.5.1 发布文档：变更记录与 QA 验收（移除 app 层脚本更新检查，PASS） |
+| [releases/1.5.0.md](releases/1.5.0.md) | 1.5.0 发布文档：变更记录与 QA 验收（启动日志实时上传与 `lgz` 托管，历史，PASS）；各版本发布文档在 `releases/` |
 | [qa/README.md](qa/README.md) | QA 验收计划、辅助脚本与本地证据说明 |
 | [CHANGELOG.md](../CHANGELOG.md) | 版本索引（各版本发布文档见 `releases/`） |
 

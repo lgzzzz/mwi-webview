@@ -38,8 +38,8 @@ source tools/android-env.sh
 本地产物，克隆仓库后不存在，APK 需用下面的命令重新构建。
 
 ```bash
-tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.4.1.apk（已签名 + apksigner verify + sha256）
-tools/build.sh debug     # -> dist/mwi-shell-1.4.1-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
+tools/build.sh release   # 需先恢复签名材料；./gradlew assembleRelease -> dist/mwi-shell-1.5.1.apk（已签名 + apksigner verify + sha256）
+tools/build.sh debug     # -> dist/mwi-shell-1.5.1-debug.apk（有签名材料时与 release 同签名，没有时用 Android 默认 debug key；setWebContentsDebuggingEnabled）
 tools/build.sh test      # testDebugUnitTest（JUnit4）+ node --test app/src/test/js/*.test.mjs
 tools/build.sh clean
 tools/verify.sh          # 校验 dist 中各 APK 的签名、zipalign、包信息，并打印 sha256（证书按 release 指纹比对）
@@ -88,7 +88,7 @@ source tools/android-env.sh
 source tools/android-env.sh
 tools/emulator.sh start    # headless 启动 mwi_api35（已处理 HOME/TMPDIR）
 tools/emulator.sh boot     # 等 sys.boot_completed=1
-adb -s emulator-5554 install -r dist/mwi-shell-1.4.1-debug.apk
+adb -s emulator-5554 install -r dist/mwi-shell-1.5.1-debug.apk
 adb -s emulator-5554 shell am start -n com.lgz.mwishell/.MainActivity
 tools/emulator.sh stop
 ```
@@ -96,9 +96,17 @@ tools/emulator.sh stop
 ## 产物校验
 
 - `dist/mwi-shell-<versionName>.apk` / `dist/mwi-shell-<versionName>-debug.apk`
-  （当前 1.4.1；`tools/build.sh` 从 `app/build.gradle.kts` 的 `versionName` 自动取名）。
-- 当前 1.4.1：package `com.lgz.mwishell`，versionCode 16 / versionName 1.4.1，
+  （当前 1.5.1；`tools/build.sh` 从 `app/build.gradle.kts` 的 `versionName` 自动取名）。
+- 当前 1.5.1：package `com.lgz.mwishell`，versionCode 18 / versionName 1.5.1，
   minSdk 26 / targetSdk 35 / compileSdk 35，application-label `银河奶牛放置`。本地产物：
+  `dist/mwi-shell-1.5.1.apk`（7,731,528 B；SHA-256
+  `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`；v2 release 签名，证书
+  SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`，非 debuggable）与
+  `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 B；SHA-256
+  `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`；同证书，debuggable）；
+  `tools/verify.sh` 对两包均校验签名 / zipalign / 包信息通过，`dist/SHA256SUMS` 已更新为 1.5.1
+  release APK。1.5.1 未发布，远程 `update.json` 仍为 1.4.1。
+- 已发布 1.4.1（versionCode 16）：本地产物：
   `dist/mwi-shell-1.4.1.apk`（7,419,622 B；SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）与
   `dist/mwi-shell-1.4.1-debug.apk`（8,929,327 B；SHA-256
@@ -109,6 +117,11 @@ tools/emulator.sh stop
   （[releases/1.4.0.md](releases/1.4.0.md)），1.4.1 应用内更新端到端 **PASS**
   （[releases/1.4.1.md](releases/1.4.1.md)）；1.4.1 已安装 APK 的大小 / SHA-256 与清单及本地
   `dist` 产物一致（`docs/qa/evidence/app-update/62-1.4.1-installed-verify.txt`，本机证据）。
+- 1.5.1 的 QA 验收结论为 **PASS**（2026-12-29，Android 15 / API 35 模拟器；移除 app 层脚本更新
+  检查）：自动测试 JUnit 149 / Node bootstrap 21 / server Python 39 全通过，覆盖升级与 dist debug
+  全新安装两轮通过（启动 15 步、无 `bg.version_check` / 脚本更新日志 / 1002 通知、旧
+  `mwi_updates` 渠道清理、更多菜单 8 项、脚本管理两按钮、6 个脚本注入）；详见
+  [releases/1.5.1.md](releases/1.5.1.md)。
 - 1.4.0 的应用更新实现与校验约定见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「应用自更新」；新增
   `com.lgz.mwishell.update` 纯 JVM 单测 55 项（见 [TESTING.md](TESTING.md)）。
 - 每次 `tools/build.sh release|debug` 打印实际文件与 sha256；`tools/verify.sh`

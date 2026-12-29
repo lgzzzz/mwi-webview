@@ -13,13 +13,12 @@ public final class ScriptRecord {
     public String runAt;
     /** Compatibility / warning text supplied by the catalog (e.g. Ranged vs MWITools). */
     public String notice;
-    /** Last refresh or page execution error, if any. */
+    /** Last page execution / seed error, if any. */
     public String error;
     public String updateUrl;
     public String downloadUrl;
     public boolean enabled;
     public boolean installed;
-    public long lastCheckedAt;
 
     @Override
     public String toString() {

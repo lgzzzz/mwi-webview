@@ -21,10 +21,15 @@ import androidx.core.app.NotificationManagerCompat;
  *
  * <p>Channel and id conventions (see docs/ARCHITECTURE.md):</p>
  * <ul>
- *     <li>{@code mwi_keepalive}: low importance, ongoing foreground notification (id 1001)</li>
- *     <li>{@code mwi_updates}: default importance, script upgrade notification (id 1002)</li>
+ *     <li>{@code mwi_keepalive_silent}: minimal importance, ongoing foreground notification (id 1001)</li>
+ *     <li>{@code mwi_keepalive_low}: low importance fallback for the same notification (id 1001)</li>
  *     <li>{@code mwi_scripts}: default importance, GM_notification (tagged per script)</li>
  * </ul>
+ *
+ * <p>1.5.1 removed the app-side script update check, so the old {@code mwi_updates}
+ * channel (id 1002) is no longer created. {@link #ensureChannels(Context)} deletes
+ * that legacy channel and cancels its old notification so reminders left behind by
+ * older versions are cleared.</p>
  */
 public final class NotificationHelper {
 
@@ -41,18 +46,18 @@ public final class NotificationHelper {
     public static final String CHANNEL_KEEPALIVE_LOW = "mwi_keepalive_low";
     /** Old 1.0.x channel id; deleted so its "后台保活" name does not come back. */
     private static final String CHANNEL_KEEPALIVE_LEGACY = "mwi_keepalive";
-    public static final String CHANNEL_UPDATES = "mwi_updates";
+    /** 1.2.0–1.5.0 script-update channel id; only referenced to clean it up. */
+    private static final String CHANNEL_UPDATES_LEGACY = "mwi_updates";
     public static final String CHANNEL_SCRIPTS = "mwi_scripts";
 
     /** Ongoing foreground-service notification. */
     public static final int KEEPALIVE_NOTIFICATION_ID = 1001;
-    /** Script upgrade notification; never reuses the ongoing notification id. */
-    public static final int UPDATE_NOTIFICATION_ID = 1002;
+    /** 1.2.0–1.5.0 script-update notification id; cancelled on startup. */
+    private static final int UPDATE_NOTIFICATION_ID_LEGACY = 1002;
     /** GM_notification ids are paired with a "script:" tag so scripts never collide. */
     private static final int SCRIPT_NOTIFICATION_ID = 2100;
 
     private static final int REQUEST_CONTENT = 2101;
-    private static final int REQUEST_UPDATE_CONTENT = 2201;
     private static final int REQUEST_SCRIPT_CONTENT = 2301;
 
     private NotificationHelper() {
@@ -74,6 +79,15 @@ public final class NotificationHelper {
                 manager.deleteNotificationChannel(CHANNEL_KEEPALIVE_LEGACY);
             } catch (Throwable ignored) {
             }
+            // Drop the 1.2.0–1.5.0 script-update channel and any leftover reminder.
+            try {
+                manager.deleteNotificationChannel(CHANNEL_UPDATES_LEGACY);
+            } catch (Throwable ignored) {
+            }
+            try {
+                NotificationManagerCompat.from(context).cancel(UPDATE_NOTIFICATION_ID_LEGACY);
+            } catch (Throwable ignored) {
+            }
 
             // Minimal, completely silent channel for the keepalive foreground service.
             NotificationChannel keepAlive = new NotificationChannel(
@@ -87,13 +101,6 @@ public final class NotificationHelper {
             keepAlive.setSound(null, null);
             keepAlive.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             manager.createNotificationChannel(keepAlive);
-
-            NotificationChannel updates = new NotificationChannel(
-                    CHANNEL_UPDATES,
-                    context.getString(R.string.channel_updates_name),
-                    NotificationManager.IMPORTANCE_DEFAULT);
-            updates.setDescription(context.getString(R.string.channel_updates_description));
-            manager.createNotificationChannel(updates);
 
             NotificationChannel scripts = new NotificationChannel(
                     CHANNEL_SCRIPTS,
@@ -199,46 +206,6 @@ public final class NotificationHelper {
     }
 
     /**
-     * Shows (or replaces) the script-update REMINDER (1.2.0). This is notification
-     * only: there is no "重新载入" action and tapping the notification simply
-     * opens the app; it never forces a reload and nothing is downloaded or
-     * applied. Deduplication of repeated reminders lives in App.finishRefresh().
-     *
-     * @return true when the notification was actually posted; false when the
-     *         permission is missing or posting failed (the caller should then
-     *         not mark this batch as already reminded).
-     */
-    @SuppressLint("MissingPermission")
-    public static boolean showUpdateNotification(Context context, String text) {
-        ensureChannels(context);
-        if (!canPostNotifications(context)) {
-            Log.i(TAG, "Notification permission not granted; skipping update notification");
-            return false;
-        }
-        String body = text == null ? "" : text;
-        PendingIntent contentIntent = getActivity(
-                context, REQUEST_UPDATE_CONTENT, openAppIntent(context));
-        Notification notification = new NotificationCompat.Builder(context, CHANNEL_UPDATES)
-                .setSmallIcon(R.drawable.ic_stat_mwi)
-                .setContentTitle(context.getString(R.string.update_notification_title))
-                .setContentText(body)
-                .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-                .setContentIntent(contentIntent)
-                .setAutoCancel(true)
-                .setOnlyAlertOnce(false)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .build();
-        try {
-            NotificationManagerCompat.from(context).notify(UPDATE_NOTIFICATION_ID, notification);
-            return true;
-        } catch (Throwable t) {
-            Log.w(TAG, "Unable to show update notification", t);
-            return false;
-        }
-    }
-
-    /**
      * GM_notification target. Called by the engine (possibly from a background
      * thread). The signature is part of the runtime/engine contract.
      */
@@ -270,14 +237,6 @@ public final class NotificationHelper {
             NotificationManagerCompat.from(context).notify(tag, SCRIPT_NOTIFICATION_ID, notification);
         } catch (Throwable t) {
             Log.w(TAG, "Unable to show script notification", t);
-        }
-    }
-
-    public static void cancelUpdateNotification(Context context) {
-        try {
-            NotificationManagerCompat.from(context).cancel(UPDATE_NOTIFICATION_ID);
-        } catch (Throwable t) {
-            Log.w(TAG, "Unable to cancel update notification", t);
         }
     }
 

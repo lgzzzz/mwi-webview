@@ -25,14 +25,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
 
-import okhttp3.Dispatcher;
-import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
-import okhttp3.ResponseBody;
 
 /**
  * Entry point for the userscript engine. Runtime owns one instance per WebView and calls
@@ -46,43 +40,14 @@ import okhttp3.ResponseBody;
  *
  * <p>1.2.0: the six scripts and their {@code @require} bodies are bundled in
  * {@code assets/scripts/} and seeded into the SQLite store from the constructor
- * ({@link #seedBuiltins()}), so the app works offline on first start. {@link #refresh}
- * only checks source metadata and reports newer versions through
- * {@link RefreshResult#availableUpdates}; it never downloads or applies script code.</p>
+ * ({@link #seedBuiltins()}), so the app works offline on first start. The app itself
+ * never checks or downloads script updates; the scripts' own in-page update checks
+ * (GM_info.updateURL / downloadURL) keep working.</p>
  */
 public final class UserscriptEngine {
 
     private static final String TAG = GmBridge.TAG;
     private static final String BOOTSTRAP_ASSET = "mwi-bootstrap.js";
-
-    private static final String USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/120.0.0.0 Mobile Safari/537.36 MWI-Shell/1.0.0";
-
-    /**
-     * All refreshes are serialized so two engine instances (or a double tap) cannot
-     * interleave writes to the same SQLite rows.
-     */
-    private static final ExecutorService REFRESH_EXECUTOR =
-            Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "mwi-userscript-refresh");
-                t.setDaemon(true);
-                return t;
-            });
-
-    /** Deadline for one metadata check round (six @updateURL requests in parallel). */
-    private static final long META_CHECK_DEADLINE_MS = 10_000L;
-
-    /**
-     * Workers for the parallel metadata check. Shared and never shut down; the refresh
-     * round itself is still serialized on {@link #REFRESH_EXECUTOR}.
-     */
-    private static final ExecutorService META_FETCH_EXECUTOR =
-            Executors.newFixedThreadPool(6, r -> {
-                Thread t = new Thread(r, "mwi-meta-fetch");
-                t.setDaemon(true);
-                return t;
-            });
 
     /**
      * Serial prefetch of script bundles so the synchronous document-start bootstrap reads
@@ -100,12 +65,7 @@ public final class UserscriptEngine {
     private final ScriptStore store;
     private final GmBridge bridge;
     private final OkHttpClient http;
-    /** Dedicated client for metadata checks; short timeouts, separate dispatcher. */
-    private final OkHttpClient metaHttp;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-
-    private final Object refreshLock = new Object();
-    private PendingRefresh pendingRefresh;
 
     private volatile boolean closed;
     private boolean bridgeInstalled;
@@ -113,16 +73,6 @@ public final class UserscriptEngine {
     private volatile String bootstrap;
     /** Last seed failure summary (null when the bundled scripts are all in place). */
     private volatile String seedError;
-
-    private static final class PendingRefresh {
-        final boolean checkUpdates;
-        final List<Consumer<RefreshResult>> callbacks = new ArrayList<>();
-
-        PendingRefresh(boolean checkUpdates, Consumer<RefreshResult> cb) {
-            this.checkUpdates = checkUpdates;
-            this.callbacks.add(cb);
-        }
-    }
 
     public UserscriptEngine(Context context, WebView webView) {
         if (context == null || webView == null) {
@@ -136,18 +86,6 @@ public final class UserscriptEngine {
                 .connectTimeout(20, TimeUnit.SECONDS)
                 .readTimeout(60, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .retryOnConnectionFailure(true)
-                .build();
-        // The shared http client above stays untouched for GM_xmlhttpRequest; metadata
-        // checks get their own dispatcher and tight per-call timeouts.
-        this.metaHttp = http.newBuilder()
-                .dispatcher(new Dispatcher())
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(6, TimeUnit.SECONDS)
-                .writeTimeout(4, TimeUnit.SECONDS)
-                .callTimeout(8, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
@@ -412,7 +350,6 @@ public final class UserscriptEngine {
             rec.downloadUrl = r != null && notEmpty(r.downloadUrl) ? r.downloadUrl : s.downloadUrl;
             rec.enabled = r == null || r.enabled;
             rec.installed = r != null && r.installed;
-            rec.lastCheckedAt = r != null ? r.lastCheckedAt : 0L;
             out.add(rec);
         }
         return out;
@@ -488,142 +425,6 @@ public final class UserscriptEngine {
         } else {
             mainHandler.post(r);
         }
-    }
-
-    // ------------------------------------------------------------------ refresh
-
-    /**
-     * Checks source metadata in the background (1.2.0: notification-only).
-     *
-     * <p>With {@code checkUpdates == true} each source's {@code @updateURL} is fetched and
-     * its {@code @version} compared with the bundled/installed version. Newer versions are
-     * reported in {@link RefreshResult#availableUpdates}; {@link RefreshResult#updated}
-     * and {@link RefreshResult#installed} always stay empty. No script body or
-     * {@code @require} is downloaded and no installed script is modified. With
-     * {@code checkUpdates == false} no network request is made; the result only carries
-     * the current {@code ready} count.</p>
-     *
-     * <p>The callback is always invoked on the main thread. Concurrent calls are coalesced
-     * into the in-flight run and receive the same result. Failures are reported in
-     * {@link RefreshResult#errors}; this method never throws to the caller.</p>
-     */
-    public void refresh(boolean checkUpdates, Consumer<RefreshResult> cb) {
-        if (cb == null) {
-            throw new NullPointerException("callback");
-        }
-        PendingRefresh job;
-        synchronized (refreshLock) {
-            if (pendingRefresh != null) {
-                pendingRefresh.callbacks.add(cb);
-                return;
-            }
-            job = new PendingRefresh(checkUpdates, cb);
-            pendingRefresh = job;
-        }
-        try {
-            REFRESH_EXECUTOR.execute(() -> runRefresh(job));
-        } catch (RejectedExecutionException e) {
-            synchronized (refreshLock) {
-                if (pendingRefresh == job) {
-                    pendingRefresh = null;
-                }
-            }
-            RefreshResult rr = new RefreshResult();
-            rr.errors.add("刷新任务提交失败: " + e);
-            deliver(job, rr);
-        }
-    }
-
-    private void runRefresh(PendingRefresh job) {
-        RefreshResult result;
-        try {
-            // 1.2.0: metadata-only check. MetaUpdateChecker has no save-install path and
-            // never fetches the @downloadURL / @require endpoints. The six metadata
-            // requests run in parallel on META_FETCH_EXECUTOR within a 10s round deadline;
-            // the refresh round itself stays serialized on REFRESH_EXECUTOR.
-            result = MetaUpdateChecker.check(job.checkUpdates, store, this::httpGetMeta,
-                    META_FETCH_EXECUTOR, META_CHECK_DEADLINE_MS);
-        } catch (Throwable t) {
-            Log.w(TAG, "refresh failed", t);
-            result = new RefreshResult();
-            result.errors.add("刷新失败: " + ErrorText.describe(t));
-            try {
-                result.ready = store.countReady();
-            } catch (Throwable ignored) {
-            }
-        }
-        if (!result.availableUpdates.isEmpty()) {
-            for (AvailableUpdate u : result.availableUpdates) {
-                Log.i(TAG, "update-available " + u);
-            }
-        }
-        deliver(job, result);
-    }
-
-    private void deliver(PendingRefresh job, RefreshResult result) {
-        final List<Consumer<RefreshResult>> callbacks;
-        synchronized (refreshLock) {
-            if (pendingRefresh == job) {
-                pendingRefresh = null;
-            }
-            callbacks = new ArrayList<>(job.callbacks);
-        }
-        mainHandler.post(() -> {
-            for (Consumer<RefreshResult> cb : callbacks) {
-                try {
-                    cb.accept(result);
-                } catch (Throwable t) {
-                    Log.w(TAG, "refresh callback threw", t);
-                }
-            }
-        });
-    }
-
-    /**
-     * Fetches one script metadata document for the update check using the dedicated
-     * {@link #metaHttp} client. Logs host, elapsed time and outcome; the full URL (which
-     * may carry a query string) is never logged.
-     */
-    private String httpGetMeta(String url) throws IOException {
-        long startedAt = System.nanoTime();
-        HttpUrl httpUrl = HttpUrl.parse(url);
-        // Log only the host: metadata URLs may carry a query string, never log the full URL.
-        String host = httpUrl == null ? "?" : httpUrl.host();
-        if (httpUrl == null) {
-            IOException e = new IOException("invalid url");
-            Log.w(TAG, "meta fetch failed host=" + host
-                    + " elapsedMs=" + elapsedMs(startedAt)
-                    + " error=" + ErrorText.describe(e));
-            throw e;
-        }
-        try {
-            Request request = new Request.Builder()
-                    .url(httpUrl)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "*/*")
-                    .build();
-            try (Response resp = metaHttp.newCall(request).execute()) {
-                if (!resp.isSuccessful()) {
-                    throw new IOException("HTTP " + resp.code()
-                            + (resp.message() == null || resp.message().isEmpty()
-                            ? "" : " " + resp.message()));
-                }
-                ResponseBody body = resp.body();
-                String text = body == null ? "" : body.string();
-                Log.i(TAG, "meta fetch ok host=" + host
-                        + " elapsedMs=" + elapsedMs(startedAt));
-                return text;
-            }
-        } catch (IOException | RuntimeException e) {
-            Log.w(TAG, "meta fetch failed host=" + host
-                    + " elapsedMs=" + elapsedMs(startedAt)
-                    + " error=" + ErrorText.describe(e));
-            throw e;
-        }
-    }
-
-    private static long elapsedMs(long startedNanos) {
-        return (System.nanoTime() - startedNanos) / 1_000_000L;
     }
 
     private static boolean notEmpty(String s) {

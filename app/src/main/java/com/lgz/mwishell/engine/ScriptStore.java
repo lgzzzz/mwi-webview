@@ -22,8 +22,7 @@ import java.util.Map;
  * 1.2.0 the script bodies themselves come from APK assets (see {@link BuiltinSeeder});
  * this store is the mutable copy that WebView injection reads.</p>
  */
-final class ScriptStore extends SQLiteOpenHelper
-        implements BuiltinSeeder.Store, MetaUpdateChecker.Store {
+final class ScriptStore extends SQLiteOpenHelper implements BuiltinSeeder.Store {
 
     private static final String DB_NAME = "mwi_userscripts.db";
     private static final int DB_VERSION = 3;
@@ -319,37 +318,9 @@ final class ScriptStore extends SQLiteOpenHelper
         }
     }
 
-    public int countReady() {
-        try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT COUNT(*) FROM scripts WHERE installed = 1 AND enabled = 1", null)) {
-            return c.moveToFirst() ? c.getInt(0) : 0;
-        }
-    }
-
     void setEnabled(String id, boolean enabled) {
         ContentValues v = new ContentValues();
         v.put("enabled", enabled ? 1 : 0);
-        getWritableDatabase().update("scripts", v, "id = ?", new String[]{id});
-    }
-
-    /**
-     * Records the outcome of a metadata check. {@code error == null} clears the previous
-     * error. URL arguments are optional (null keeps the current value).
-     */
-    public void recordCheck(String id, long at, String error, String updateUrl, String downloadUrl) {
-        ContentValues v = new ContentValues();
-        v.put("last_checked_at", at);
-        if (error == null) {
-            v.putNull("error");
-        } else {
-            v.put("error", truncate(error, 1000));
-        }
-        if (updateUrl != null) {
-            v.put("update_url", updateUrl);
-        }
-        if (downloadUrl != null) {
-            v.put("download_url", downloadUrl);
-        }
         getWritableDatabase().update("scripts", v, "id = ?", new String[]{id});
     }
 

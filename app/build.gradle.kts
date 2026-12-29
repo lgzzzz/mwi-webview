@@ -64,8 +64,8 @@ android {
         applicationId = "com.lgz.mwishell"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.5.0"
+        versionCode = 18
+        versionName = "1.5.1"
 
         buildConfigField("String", "STARTUP_LOG_UPLOAD_URL", buildConfigString(logUploadUrl))
         buildConfigField("String", "STARTUP_LOG_UPLOAD_TOKEN", buildConfigString(logUploadToken))

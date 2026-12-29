@@ -5,19 +5,21 @@
 这是一个个人使用的非官方安卓壳：打开应用就会加载
 `https://www.milkywayidle.com/game?characterId=681769`，切到其他应用或息屏后页面继续运行，
 直到你在应用里明确退出。6 个油猴脚本及其依赖（`@require` 与 `@resource`）已内置在 APK 中，
-离线首次启动也能使用。
-版本检查只提醒有新版本，不下载正文、不写脚本、不自动升级。脚本管理里可以逐个开关，也可以执行
-脚本注册的菜单命令。应用自身更新需要手动检查：在 **更多 → 检查应用更新** 中确认后下载、校验并
-交给系统安装器安装，不会自动检查或自动安装。每次启动/重载的「启动日志」会在步骤变化时实时上传
-到远程主机 `lgz`（见「启动日志」）。
+离线首次启动也能使用。应用层不再检查脚本更新：没有自动或手动检查，也没有新版本提醒，内置脚本
+随 APK 更新。脚本管理里可以逐个开关，也可以执行脚本注册的菜单命令。应用自身更新需要手动检查：
+在 **更多 → 检查应用更新** 中确认后下载、校验并交给系统安装器安装，不会自动检查或自动安装。
+每次启动/重载的「启动日志」会在步骤变化时实时上传到远程主机 `lgz`（见「启动日志」）。
 
-**当前源码版本：1.5.0（versionCode 17）**<br>
-**构建/发布状态：** 1.5.0 新增启动日志实时上传与 `lgz` 日志托管，并合入主分支的启动加载与
-脚本检查耗时优化；远程 `update.json` 仍为 1.4.1（versionCode 16），本次未发布 1.5.0，也未
-构建 release APK（工作树缺少 release 签名材料）。1.5.0 实际构建并验收的是调试包
-`dist/mwi-shell-1.5.0-debug.apk`（10,079,021 字节，
-SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名，
-允许 WebView DevTools）；它与 release 签名不同，不能覆盖已安装的 1.4.1。
+**当前源码版本：1.5.1（versionCode 18）**<br>
+**构建/发布状态：** 1.5.1 移除了 app 层的脚本更新检查（自动检查、更多菜单「检查脚本更新」、
+脚本管理「检查版本」与新版本提示、`mwi_updates` 通知渠道与 1002 通知）；旧版本遗留的
+`mwi_updates` 渠道与 1002 通知会在启动时清理，内置脚本自身的页面内更新检查不变。远程
+`update.json` 仍为 1.4.1（versionCode 16），1.5.1 未发布。本地构建了 release 包
+`dist/mwi-shell-1.5.1.apk`（7,731,528 字节，SHA-256
+`73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`，v2 release 签名，证书
+SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`）与调试包
+`dist/mwi-shell-1.5.1-debug.apk`（9,244,657 字节，SHA-256
+`892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`，与 release 同证书）。
 
 **已发布版本：1.4.1（versionCode 16）**<br>
 **安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.4.1.apk` · Android 8.0+ · 约 7.1 MB（7,419,622 字节）<br>
@@ -28,6 +30,10 @@ SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 
 `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`，允许 WebView DevTools）
 和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；已发布版本升级
 请使用 1.4.1。
+**1.5.1 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
+「验证与开发」及 [1.5.1 发布文档](docs/releases/1.5.1.md)）：1.5.0 → 1.5.1 覆盖升级保留数据，
+旧 `mwi_updates` 渠道与 1002 通知已清理；启动完成 15 步且无 `bg.version_check`、更多菜单 8 项、
+脚本管理仅「重新载入 / 关闭」两按钮、6 个脚本注入正常。
 **1.5.0 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
 「验证与开发」及 [1.5.0 发布文档](docs/releases/1.5.0.md)）：合并后最终构建冷启动约
 7.18 s 完成并继续补发后台步骤；服务停机、systemd 自动重启与原更新通道完整回归在合并前验收
@@ -46,10 +52,10 @@ SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 
 ## 安装与首次使用
 
 1. 先在本地按「验证与开发」的从源码构建步骤生成 APK。发布版需要先恢复签名材料再运行
-   `tools/build.sh release`（1.5.0 的 release 本次未构建）；没有签名材料时可生成
-   `dist/mwi-shell-1.5.0-debug.apk`（默认 debug 签名，不能覆盖已安装的 release 包，只能卸载重装）。
+   `tools/build.sh release` 生成 `dist/mwi-shell-1.5.1.apk`；没有签名材料时可生成
+   `dist/mwi-shell-1.5.1-debug.apk`（默认 debug 签名，不能覆盖已安装的 release 包，只能卸载重装）。
    把该 APK 传到手机，用文件管理器打开，允许“安装未知应用”后安装；也可以用
-   `adb install -r dist/mwi-shell-1.5.0-debug.apk`（已安装版本与待安装包签名一致时）。已安装旧版
+   `adb install -r dist/mwi-shell-1.5.1-debug.apk`（已安装版本与待安装包签名一致时）。已安装旧版
    且签名一致时可以直接覆盖安装，数据和登录状态保留。
 2. 首次启动会请求通知权限（Android 13+）。6 个脚本、依赖和资源已经内置在 APK 中，加载层显示
    “启动日志”（见下一节），把脚本写入本地 SQLite，**首次启动不需要联网下载脚本**。若内置脚本
@@ -69,7 +75,7 @@ SHA-256 `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 
 
 ## 启动日志
 
-每次启动（冷启动、下拉操作区或更新通知触发的重新载入，以及渲染进程重建后）加载层显示
+每次启动（冷启动、下拉操作区「重新载入」，以及渲染进程重建后）加载层显示
 「启动日志」面板：顶部是实时总耗时和当前进行中的项，下面按顺序列出各处理项与耗时——应用初始化、
 界面初始化、创建 WebView、准备内置脚本、安装脚本注入、发起页面加载、页面脚本引导、各已启用脚本
 （按 `@run-at` 顺序，显示名称与版本）、页面 DOM 就绪、游戏页面加载。状态符号：○ 等待、▶ 进行中
@@ -82,8 +88,6 @@ DOM 就绪后若仍有脚本未上报结果，最多再等 2 秒，超时的脚�
 （例如 DOM 就绪事件和 `onPageFinished` 都未到达），兜底收尾并显示页面，未完成的页面/脚本步骤标记为
 跳过（`page.domready` 显示“等待超时，页面未就绪”），后台的 `page.resources` 仍留待晚到的
 `onPageFinished` 补记。真实的页面加载失败、HTTP/SSL 错误和渲染进程崩溃仍优先进入错误层。
-后台的脚本版本检查显示为灰显的“后台·不阻塞”，不计入总耗时；它现在推迟到页面可交互
-（启动日志完成前一刻）才启动，不再与首屏资源加载同时抢网络。
 
 全部处理项完成后，面板显示“启动完成 · 总耗时 …（点击收起）”，保持约 2 秒后自动收起，也可以点击
 面板任意处立即收起，露出游戏页面。启动失败时：页面加载失败、HTTP/SSL 错误或渲染进程崩溃会进入
@@ -96,9 +100,8 @@ DOM 就绪后若仍有脚本未上报结果，最多再等 2 秒，超时的脚�
 
 - 每次冷启动、Activity 重建、手动重新载入或渲染进程重建都会开始一个启动会话；每个步骤新增、
   开始、完成、失败、跳过、重置（二次导航时重新开始页面步骤）、完成汇总，以及后台步骤
-  （页面资源 `page.resources`、脚本版本检查 `bg.version_check`）的创建与结束，都会在发生变化时
-  立即异步上传到 `lgz`，不等待启动结束，也不阻塞启动面板。后台版本检查在页面可交互、启动日志
-  收尾前启动，其结束更新可能晚于启动完成，仍会补发到同一会话。
+  （页面资源 `page.resources`）的创建与结束，都会在发生变化时立即异步上传到 `lgz`，不等待
+  启动结束，也不阻塞启动面板。启动完成后才结束的后台步骤仍会补发到同一会话。
 - 上传内容是与面板对应的结构化快照：步骤 id、名称、后台标记、状态、起止时间、耗时/详情、总耗时，
   以及 App 版本和设备厂商/型号/Android 版本。**不上传**游戏 URL/角色 ID、账号、页面内容、
   Android ID 或完整 logcat。
@@ -147,14 +150,14 @@ DOM 就绪后若仍有脚本未上报结果，最多再等 2 秒，超时的脚�
   返回键会先收起已展开的操作区。展开时网页被拦截，不会误点或滚动。
 - 展开的总空隙为 `max(164dp, 顶部安全区 S + 116dp)`：安全区为 48dp 时是 164dp；手动设成更大的
   安全区时随 S 增长，安全区已计入、不会再叠加一次。底部安全区不参与这个空隙。
-- **更多**菜单九项：检查脚本更新 / 检查应用更新 / 脚本菜单 / 保活状态与电池优化 / 顶部安全区 /
-  底部安全区 / 下拉触发区 / 退出游戏 / 关于。
+- **更多**菜单八项：检查应用更新 / 脚本菜单 / 保活状态与电池优化 / 顶部安全区 / 底部安全区 /
+  下拉触发区 / 退出游戏 / 关于。没有「检查脚本更新」入口。
 - 设计稿：[下拉操作区设计板](docs/designs/pulldown-actions-v1-board.png)、[docs/designs/README.md](docs/designs/README.md)。
 
 ## 应用自身更新
 
 - 入口：**更多 → 检查应用更新**。只在手动点击时检查，不在后台自动检查、自动下载或自动安装。
-- 当前远程 `update.json` 仍指向 1.4.1（versionCode 16）；1.5.0 源码版本尚未发布到更新清单。
+- 当前远程 `update.json` 仍指向 1.4.1（versionCode 16）；1.5.1 源码版本尚未发布到更新清单。
 - 更新清单地址固定为 `http://101.133.156.172:18080/mwi/update.json`。应用仅对 `101.133.156.172`
   放行明文 HTTP，其余域名仍强制 HTTPS。
 - 状态与操作：
@@ -255,35 +258,34 @@ hammer 2.0.8、expr-eval 2.0.2）；MWITools 的 `@resource mwiCombat` 对应内
 | Ranged Way Idle | 8.23 | `js.nainai.eu.org`（Greasy Fork 535671） |
 | Sunny's MWI 增强 | 2.0.21 | `js.nainai.eu.org`（Greasy Fork 577171） |
 
-本次更新时 `mwisim.org` 源站不可达（Cloudflare 522），新战斗模拟数据助手未升级，保留 1.2.20。
+最近一次内置脚本更新（1.5.0）时 `mwisim.org` 源站不可达（Cloudflare 522），新战斗模拟数据
+助手未升级，保留 1.2.20。表中的更新来源是各脚本头部声明的 `@updateURL`：`GM_info.script.updateURL`
+/ `downloadURL` 原样保留（Sunny / MWITools 等脚本在页面内自己的更新检查仍可使用），但应用本身
+不再请求这些地址、不比较版本，也不发送提醒。
 
 从旧版升级时，如果内置脚本、`@require` 依赖或 `@resource` 资源的内容指纹（`bundle_hash`）变了，
 新内置的正文会覆盖已安装的脚本；未变化的脚本不重写。**启用开关、脚本顺序，以及 GM 存储、购物车、
-战斗历史等本地数据都会保留**。因此脚本要更新，只能安装带新版内置脚本的新 APK；应用内不会下载或
-替换脚本。
-完整的 `@updateURL` 目录和实现见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+战斗历史等本地数据都会保留**。因此脚本要更新，只能安装带新版内置脚本的新 APK；应用内不会检查、
+下载或替换脚本。完整的来源目录与实现见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 Ranged Way Idle 的脚本头声明与 MWITools ≥ 26.4 有已知兼容问题。应用不会替用户停用它，脚本管理顶部
 会显示这条提示；需要时可以自行关掉其中一个。所有脚本共用页面、会 hook 游戏网络请求，并可能访问
 游戏账号能访问的数据，行为与你此前在 Tampermonkey 中使用时相同。请只使用自己信任的来源。
 
-## 版本检查只提醒
+## 脚本更新
 
-检查时机：启动/回到前台时检查，10 分钟节流；保活服务运行期间每 30 分钟一次；也可以手动点
-**更多 → 检查脚本更新**，或脚本管理里的 **检查版本** 按钮。启动自动检查会错峰到页面可交互后
-启动（页面加载中不触发），回到前台时若页面正在加载也跳过，手动与周期检查不受影响。
+应用层不再检查脚本更新，也没有任何脚本更新提醒：
 
-检查只向 6 个来源请求 metadata 并比较版本号，6 个请求并行发出，单请求总超时 8 秒、整轮最多
-10 秒；超时或失败只把对应脚本记入失败，不影响其他脚本。检查**不下载脚本正文、`@require` 或
-`@resource`，不写脚本，不自动升级**。如果远端有更新：
+- 没有启动/回到前台时的 10 分钟节流检查，也没有保活服务里的 30 分钟周期检查；
+- 「更多」菜单没有「检查脚本更新」；脚本管理里没有「检查版本」按钮、行内新版本或“最后检查”
+  时间，也没有顶部的更新状态；
+- 不发送脚本更新通知：`mwi_updates` 通知渠道和通知 ID 1002 不再创建，旧版本遗留的渠道与提醒
+  会在启动时删除。
 
-- 发系统通知（渠道 `mwi_updates`，ID 1002）：标题“发现脚本新版本”，正文列出有新版本的
-  脚本；通知没有“重新载入”之类的 action，点击只打开应用，不会 reload 页面。
-- 脚本管理顶部显示“发现 N 个脚本有新版本（仅提醒，不会自动更新）”，每行可显示可用新版本。
-- 同一批更新（按脚本 id + 最新版本组成签名）只提醒一次；没有更新时会清除旧通知，并显示
-  “所有脚本均为最新版本”。检查失败时显示失败数量或原因。
-
-旧脚本继续可用。检查失败不会改动已安装的脚本。
+内置脚本正文随 APK 提供；要更新内置脚本只能安装带新版内置脚本的新 APK。各脚本头部保留的
+`@updateURL` / `@downloadURL` 仍通过 `GM_info` 暴露，Sunny、MWITools 等脚本在页面内自己的
+版本检查或更新入口保持不变，由脚本自行处理，不受应用管理。旧版本安装的脚本继续可用；脚本
+管理仍可查看版本、来源、错误，并逐个开关（见「脚本管理」）。
 
 ## MWITools 内置优化
 
@@ -318,15 +320,16 @@ DoT 与 parry 同帧时整笔优先归 DoT，可能过归因）。
 
 ## 脚本管理
 
-从 **下拉操作区 → 脚本管理** 可查看版本、来源、最后检查时间、错误和开关；开关保存后重新载入页面生效。
+从 **下拉操作区 → 脚本管理** 可查看版本、作者、来源、错误、提示和开关；每行整行或右侧开关都能
+切换启用/停用，状态立即保存、重新载入页面后生效。
 **脚本菜单** 列出脚本通过 `GM_registerMenuCommand` 注册的命令（例如食用工具和战斗模拟助手的命令）。
 
-脚本管理弹窗的列表可以滚动到底，完整查看每个脚本（含最后一个）；每行整行或右侧开关都能切换
-启用/停用，状态立即保存、重新载入页面后生效；底部“重新载入 / 关闭 / 检查版本”三个按钮
-等宽等间距。出现新版本时，每行显示“发现新版本：当前版本 → 最新版本（仅提醒，不会自动更新）”。
+脚本管理弹窗的列表可以滚动到底，完整查看每个脚本（含最后一个）；底部只有“重新载入 / 关闭”两个
+等宽等间距按钮，没有“检查版本”按钮，每行也不显示新版本或最后检查时间。顶部显示 Ranged Way
+Idle 与 MWITools 的兼容性提示，底部状态行在改动开关后提示需要重新载入。
 
-启用/停用脚本后需要 **下拉操作区 → 重新载入** 才会生效（界面会提示），没有工具栏按钮；
-“检查版本”只提醒，不会改变脚本，也不需要重新载入。内置脚本的更新只能通过安装新的 APK。
+启用/停用脚本后需要 **下拉操作区 → 重新载入** 才会生效（关闭弹窗时也会提示并给出「重新载入」），
+没有工具栏按钮；内置脚本的更新只能通过安装新的 APK。
 
 ## 后台保活与静默通知
 
@@ -339,9 +342,9 @@ DoT 与 parry 同帧时整笔优先归 DoT，可能过归因）。
 
 常驻通知已改为极简静默：渠道名是 **“后台运行”**（申请 `IMPORTANCE_MIN`，前台服务运行期间系统会以
 LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示“银河奶牛放置 / 点击返回游戏”，没有“后台保活”
-字样，也没有通知 action 按钮，点击通知回到游戏。旧的“后台保活”渠道已删除。脚本版本提醒通知和
-脚本通知（`GM_notification`）使用独立渠道。Android 要求前台服务运行期间显示通知，这条通知
-不能完全隐藏。
+字样，也没有通知 action 按钮，点击通知回到游戏。旧的“后台保活”渠道已删除；脚本更新提醒渠道
+`mwi_updates` 与旧通知（ID 1002）不再创建，并会在启动时清理。脚本通知（`GM_notification`）使用
+独立渠道。Android 要求前台服务运行期间显示通知，这条通知不能完全隐藏。
 
 要停止应用，只能在下拉操作区打开 **更多 → 退出游戏**（会确认）、连续按两次返回键，或从最近任务里
 划掉应用；通知上没有“退出”按钮。按 Home、切换应用、息屏都不会停止保活。
@@ -356,10 +359,10 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
   或“仍然进入游戏”（此时脚本可能不可用）；应用不会联网下载脚本来替代。
 - Android System WebView 需支持 document-start 注入（本机实测 124；旧版会在启动时提示升级，
   并在 `onPageStarted` 使用降级注入，脚本功能可能不完整）。
-- 版本提醒通知需要通知权限；Android 13+ 未授权时可在 **更多 → 保活状态与电池优化** 里重新授权。
-  没有权限时脚本管理仍能看到“有新版本”，但不会出现系统通知；下次检查时会再尝试提醒。
-  保活通知即使被拒绝权限也不影响前台服务启动，但你在通知栏看不到提示。
-- 版本检查只提醒，不会下载或更新脚本；脚本要更新只能安装带新版内置脚本的 APK。
+- 通知权限用于保活通知和脚本通知（`GM_notification`）；Android 13+ 未授权时可在
+  **更多 → 保活状态与电池优化** 里重新授权。没有权限时脚本通知不会出现；保活通知即使被拒绝
+  权限也不影响前台服务启动，但你在通知栏看不到提示。
+- 应用不检查脚本更新，也不发送脚本更新提醒；脚本要更新内置版本只能安装带新版内置脚本的 APK。
   启用/停用脚本后需要 **下拉操作区 → 重新载入** 才会生效。
 - 顶部/底部安全区的自动值依赖系统提供的挖孔、圆角与导航栏高度信息；个别厂商可能不提供（自动值
   会偏小），可以手动调高。底部安全区在手势与三键模式下推荐值不同（本机模拟器约 24dp / 48dp），
@@ -388,6 +391,30 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 `docs/releases/1.0.0.md` 记录最初的逐项验收与实测证据；各版本的变更记录与 QA 验收已合并到
 `docs/releases/<版本>.md`（版本索引见 [CHANGELOG.md](CHANGELOG.md)）。`docs/qa/` 下的验收计划与脚本
 保留在仓库中；`docs/qa/evidence/` 仅本机保留、不入库（详见 [docs/qa/README.md](docs/qa/README.md)）。
+
+**1.5.1 的 QA 验收结论为 PASS**（移除 app 层脚本更新检查，debug 构建 + Android 15 / API 35
+模拟器，2026-12-29），详见 [docs/releases/1.5.1.md](docs/releases/1.5.1.md) 与本机证据
+`docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`（证据目录被 gitignore、仅本机保留）：
+
+- `tools/build.sh test` 通过（含 `--rerun-tasks` 非缓存复跑）：JUnit **149** 项（20 个测试类，
+  0 失败 / 0 错误 / 0 跳过；`MetaUpdateCheckerTest` 16 项已删除，165 − 16 = 149）+ Node bootstrap
+  **21** 项（全部通过，0 跳过）+ server Python **39** 项。
+- `tools/build.sh debug` / `release` 与 `tools/verify.sh` 通过：`dist/mwi-shell-1.5.1.apk`
+  **7,731,528 字节**，SHA-256 `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`；
+  `dist/mwi-shell-1.5.1-debug.apk` **9,244,657 字节**，SHA-256
+  `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`；两包均 versionCode 18 /
+  versionName 1.5.1、同证书 `CN=MWI Shell`（SHA-256
+  `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`）、zipalign OK，release
+  非 debuggable、debug 可调试；`dist/SHA256SUMS` 已更新为 1.5.1 release APK。
+- 模拟器（`emulator-5554` / AVD `mwi_api35`，Android 15 / API 35，WebView 124.0.6367.219）：
+  1.5.0 → 1.5.1 覆盖升级（同源码 debug-key 临时包，保留旧数据）后旧 `mwi_updates` 渠道被删除、
+  无 1002 通知；启动 `[startup] complete total=5.50 s steps=15`（旧版 16），无 `bg.version_check`
+  与脚本更新日志；更多菜单 8 项且无「检查脚本更新」；脚本管理仅两按钮、6 行与开关提示正常；
+  6 个脚本注入成功，无 FATAL / ANR / crash。`dist/mwi-shell-1.5.1-debug.apk` 全新安装复核
+  `steps=15`、6 脚本注入、无旧错误行。
+- 静态检查：`node docs/qa/source_audit.mjs` **66/66 PASS**；APK 资源 / DEX 中旧字符串、旧菜单项、
+  旧类与旧 API 均为 0（仅 legacy 清理常量）。release APK 未上机运行、页面未登录游戏、未执行应用
+  自更新下载 / 安装、未直接查询远端上传 trace；局限见 1.5.1 发布文档。
 
 **1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
 API 35 模拟器，2026-12-29），详见 [docs/releases/1.5.0.md](docs/releases/1.5.0.md)。
@@ -514,11 +541,12 @@ start/ok）、seed 幂等；1.1.6→1.2.1 升级 seed 写入 6 个脚本，sunny
 无 action、点击不 reload、同批去重、无更新取消通知、检查失败不改脚本、脚本管理行内新版本与
 “检查版本”按钮）；MWITools 合成 harness（DPS 便签卡 / 汇总 / 购物车 / 互斥 / S1–S15 /
 G1–G6）；长按 guard、暗色、状态栏/导航栏、顶部/底部安全区、触发区、8 项菜单、静默通知 / FGS /
-WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前构建的自动测试：
+WakeLock、`onNewIntent` reload、双 BACK 退出与 release 冷启动等回归。当前（1.5.1）构建的自动
+测试：
 
 ```sh
-tools/build.sh test   # JUnit 165 + Node bootstrap 21 + server Python 39
-                      # /private/tmp/mwi-source 存在时 0 跳过；缺失时 1 项 JUnit / 2 项 Node 可选跳过
+tools/build.sh test   # JUnit 149 + Node bootstrap 21 + server Python 39（0 失败 / 0 跳过）
+                      # 1.5.1 移除了 MetaUpdateCheckerTest（16 项；165 - 16 = 149）
 ```
 
 1.3.0 历史未验证 / 残余风险：启动日志行内只展示状态、名称与耗时，失败原因在 `adb logcat` 与脚本管理中查看；
@@ -542,8 +570,8 @@ git clone https://github.com/lgzzzz/mwi-webview.git mwi-webview
 cd mwi-webview
 source tools/android-env.sh
 tools/build.sh test      # JUnit + Node + server Python 测试（无 python3 时跳过服务端测试）
-tools/build.sh debug     # 生成 dist/mwi-shell-1.5.0-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
-tools/build.sh release   # 需恢复签名材料；1.5.0 release 本次未构建
+tools/build.sh debug     # 生成 dist/mwi-shell-1.5.1-debug.apk（无签名材料时用默认 debug key，不能覆盖已装 release）
+tools/build.sh release   # 需恢复签名材料；生成 dist/mwi-shell-1.5.1.apk
 ```
 
 `dist/` 是本地构建输出，已 gitignore、不入库。构建 release 前，先从私有备份恢复
@@ -553,14 +581,17 @@ tools/build.sh release   # 需恢复签名材料；1.5.0 release 本次未构建
 
 构建带启动日志上传的 APK 前，还需按「启动日志」一节的命令从 `lgz` 读取 `ingestToken`，写入仓库根
 `log.properties`（示例见 `log.properties.example`，权限建议 600，已被 `.gitignore` 忽略）。
-缺少该文件时仍可构建，但上传功能静默禁用；本次 1.5.0 最终验收所用的 debug 包已包含真实配置。
+缺少该文件时仍可构建，但上传功能静默禁用；1.5.0 最终验收所用的 debug 包包含真实配置（历史），
+1.5.1 验收所用的 dist debug 包包含真实配置，但本轮未直接查询远端上传 trace；覆盖升级使用的同源码
+debug-key 临时包未配置上传。
 
 主要目录：`app/src/main/java/com/lgz/mwishell/` 是运行时（Activity、前台服务、通知、长按 guard、
 顶部/底部安全区、下拉操作区、下拉触发区；`BottomSafeAreaSettings` / `BottomSafeAreaSheet` /
 `PulldownTriggerSettings` / `PulldownTriggerSheet` / `NoTextSelectionGuard` 等），`.../engine/`
-是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、metadata 版本检查（`MetaUpdateChecker`）、
-GM 兼容层和注入；`.../update/` 是应用自更新（清单解析与校验、同源与版本判定、SHA-256、下载器、
-APK 安装前校验、`AppUpdateController` 状态机）；`.../startuplog/` 是启动日志实时上传
+是内置脚本 seed（`BuiltinSeeder`）、SQLite `ScriptStore`、脚本来源目录（`ScriptCatalog`，URL
+供 `GM_info` 与来源展示）、GM 兼容层和注入；`.../update/` 是应用自更新（清单解析与校验、同源与
+版本判定、SHA-256、下载器、APK 安装前校验、`AppUpdateController` 状态机）；`.../startuplog/`
+是启动日志实时上传
 （`StartupLogUploader`、`StartupLogJson`）；`app/src/main/assets/scripts/` 是 6 个内置脚本、
 5 份 `@require` 依赖、1 份 `@resource` 资源（`resources/mwiCombat.json`）、`require-map.txt` 与
 `resource-map.txt`，`app/src/main/assets/mwi-bootstrap.js` 是 document-start 引导；测试在

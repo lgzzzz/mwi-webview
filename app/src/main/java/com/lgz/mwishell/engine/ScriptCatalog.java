@@ -10,9 +10,10 @@ import java.util.List;
  * <p>Since 1.2.0 the actual script bodies are bundled in the APK
  * ({@code assets/scripts/<id>.user.js} plus {@code assets/scripts/require-map.txt} for the
  * {@code @require} bodies) and seeded into the store by {@link BuiltinSeeder}. This
- * catalog keeps the display metadata and the {@code @updateURL} used for the metadata-only
- * version check ({@link MetaUpdateChecker}); order here is the execution order passed to
- * the page bootstrap and the display order in the UI.</p>
+ * catalog keeps the display metadata and the source {@code @updateURL} /
+ * {@code @downloadURL} values (exposed to scripts through GM_info and shown as the
+ * script source); order here is the execution order passed to the page bootstrap and
+ * the display order in the UI.</p>
  */
 public final class ScriptCatalog {
 

@@ -29,14 +29,13 @@ final class PageFlow {
     }
 
     /**
-     * Reload the game (user pressed reload, tapped the update notification, or
-     * chose "重新载入" in the script manager). We never auto-reload after a
-     * script update; the user explicitly triggers this.
+     * Reload the game (user pressed reload or chose "重新载入" in the script
+     * manager). The user explicitly triggers this; scripts are never updated from
+     * the network.
      */
     void reloadGame() {
         // Any explicit reload also collapses a revealed action area.
         activity.pulldownActions.collapsePulldown();
-        NotificationHelper.cancelUpdateNotification(activity);
         if (activity.rendererLost || activity.webView == null) {
             activity.webHost.rebuildWebViewAndLoad();
             return;

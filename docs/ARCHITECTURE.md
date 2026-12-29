@@ -8,8 +8,9 @@
   `https://www.milkywayidle.com/game?characterId=681769`。
 - 应用切到后台后，页面与 WebView 保持运行，直到用户明确退出。
 - 6 个油猴脚本正文、`@require` 依赖和 `@resource` 资源内置在 APK 的 `assets/scripts/` 中，
-  首次启动离线写入 SQLite；版本检查只比较远端 metadata 并提醒，不下载正文、不写脚本、不自动升级。
-- 提供开启/停用脚本、检查脚本版本、重新加载、脚本菜单、保活状态、顶部/底部安全区、下拉触发区等入口。
+  首次启动离线写入 SQLite；内置脚本随 APK 更新，应用层不检查脚本更新（无自动/手动检查与提醒
+  通知）；脚本头部 `@updateURL`/`@downloadURL` 仍经 `GM_info` 暴露，页面内脚本自身的检查不变。
+- 提供开启/停用脚本、重新加载、脚本菜单、保活状态、顶部/底部安全区、下拉触发区等入口。
 - 应用自身更新：**更多 → 检查应用更新** 手动检查远端清单，用户确认后下载并校验 APK，再交给
   系统安装器安装；不自动检查、不自动安装。
 
@@ -20,14 +21,21 @@
 - applicationId / namespace：`com.lgz.mwishell`
 - 应用名：`银河奶牛放置`
 - minSdk 26，compileSdk 35，targetSdk 35
-- versionCode 17，versionName `1.5.0`（启动日志实时上传与 `lgz` 日志托管；远程 `update.json`
-  仍为 1.4.1 / versionCode 16，1.5.0 未发布）
+- versionCode 18，versionName `1.5.1`（移除 app 层脚本更新检查；远程 `update.json` 仍为
+  1.4.1 / versionCode 16，1.5.1 未发布）
 - Java 17 源码级别；Java/Kotlin 均可但请保持 Java 为主，避免额外插件。
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
 - 主包放 runtime；油猴引擎放 `com.lgz.mwishell.engine`；应用更新放 `com.lgz.mwishell.update`；
   启动日志上传放 `com.lgz.mwishell.startuplog`
-- 1.5.0 最终验收构建（本地构建产物，`dist/` 已 gitignore、不入库）：
+- 1.5.1 本地构建产物（`dist/` 已 gitignore、不入库）：
+  `dist/mwi-shell-1.5.1.apk`（7,731,528 B；SHA-256
+  `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`；v2 release 签名，证书
+  SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`，非 debuggable）与
+  `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 B；SHA-256
+  `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`；同证书，可调试）。
+  `dist/SHA256SUMS` 已更新为 1.5.1 release APK。
+- 上一版 1.5.0（versionCode 17）最终验收构建（本地构建产物，`dist/` 已 gitignore、不入库）：
   `dist/mwi-shell-1.5.0-debug.apk`（10,079,021 B；SHA-256
   `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`；v2 调试签名）。
   1.5.0 release 未构建（工作树缺少 release 签名材料）。
@@ -73,16 +81,16 @@
   → `scripts/resources/mwiCombat.json`。
 
 内置版本：食用工具 0.516、迷宫 1.6.10、新战斗 1.2.20、MWITools 26.4.28（内置修改版）、
-Ranged Way Idle 8.23、Sunny's MWI 增强 2.0.21。`combat-bridge` 本次未升级（mwisim.org 源站
-当前不可达，保留 1.2.20）。MWITools 26.4.28 头部声明 `@grant GM_getResourceText` 与
-`@resource mwiCombat`。
+Ranged Way Idle 8.23、Sunny's MWI 增强 2.0.21。最近一次内置脚本更新（1.5.0）时
+`combat-bridge` 未升级（mwisim.org 源站当时不可达，保留 1.2.20）。MWITools 26.4.28 头部声明
+`@grant GM_getResourceText` 与 `@resource mwiCombat`。
 
-`ScriptCatalog.SOURCES` 保留 6 个来源的展示信息与 URL，供 `MetaUpdateChecker` 查 metadata；
-`downloadUrl` 只做字段兼容，从不请求。`updateUrl` 用于版本检查（metadata .meta.js，或
-`combat-bridge` 的完整脚本 URL，只解析其文件头）；若 metadata 里给出新的 `@updateURL`，
-`recordCheck` 会记录供下次检查使用。
+`ScriptCatalog.SOURCES` 保留 6 个来源的展示信息与 URL，是这些 URL 的唯一来源：脚本管理的
+来源展示读取 `updateUrl` / `downloadUrl`，`GM_info.script` 也按原值暴露这两个字段。**应用不再
+请求这些 URL、不比较版本、不记录检查时间**；内置脚本更新只能随新 APK 安装（页面内脚本自身
+的更新检查不受应用管理）。
 
-| id | 名称 | 内置版本 | updateUrl（仅 metadata） |
+| id | 名称 | 内置版本 | updateUrl（来源目录；经 `GM_info` 暴露，应用不请求） |
 |---|---|---:|---|
 | `edible` | [银河奶牛]食用工具 | 0.516 | https://js.nainai.eu.org/proxy/https://update.greasyfork.org/scripts/499963/%5B%E9%93%B6%E6%B2%B3%E5%A5%B6%E7%89%9B%5D%E9%A3%9F%E7%94%A8%E5%B7%A5%E5%85%B7.meta.js |
 | `labyrinth` | 迷宫胜率计算器 | 1.6.10 | https://js.nainai.eu.org/proxy/update/https://update.greasyfork.org/scripts/566829/%E8%BF%B7%E5%AE%AB%E8%83%9C%E7%8E%87%E8%AE%A1%E7%AE%97%E5%99%A8.meta.js |
@@ -94,7 +102,7 @@ Ranged Way Idle 8.23、Sunny's MWI 增强 2.0.21。`combat-bridge` 本次未升�
 Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI 必须展示这条提示，
 但**不要擅自替用户关闭**任何一个脚本，默认 6 个都启用。
 
-## 内置 seed、升级与版本检查
+## 内置 seed 与升级
 
 - **seed**：`BuiltinSeeder.seed(ScriptCatalog.SOURCES, assets, store)` 由 `UserscriptEngine`
   在构造时同步调用（`seedBuiltins()`），发生在 `install()` / `loadUrl` 之前。逐个读取 asset、
@@ -142,19 +150,9 @@ Ranged Way Idle 头部声明与 MWITools >= 26.4 存在已知兼容问题。UI �
   bundle JSON（`GmBridge.buildScriptBundle` 读取 `store.loadResources(scriptId)`）新增
   `"resources":[{"name","url","code"}]`（无资源脚本为 `[]`，所有字符串经 `JSONObject.quote`
   转义），缓存、generation 失效与预热逻辑不变。
-- **版本检查（并行 + deadline）**：`UserscriptEngine.refresh(true)` 调用
-  `MetaUpdateChecker.check(checkUpdates, store, fetcher, executor, deadlineMs)`。每个已安装脚本的
-  fetch + parse + 版本比较 + follow update/download URL 计算各自作为 `FutureTask` 提交到共享的
-  6 线程 daemon `mwi-meta-fetch`（最多 6 路并行），整轮 deadline 10 秒，按 `ScriptCatalog.SOURCES`
-  顺序回收。worker 绝不访问 Store；所有 `recordCheck` 都在 refresh 线程按目录顺序写一次：成功写
-  follow update/download URL，失败或超时写错误并把两个 URL 传 `null` 以保留旧值；超时文案
-  `检查超时`，未完成任务 `cancel(true)` 后晚到结果被丢弃，不会晚写；`ready` 最后统计。原有
-  `check(boolean, Store, Fetcher)` 仍为直接执行器同步串行，保持旧测试语义。
-  HTTP 请求走独立的 `metaHttp`：从共享 `http` 以 `newBuilder()` 派生并使用独立 `Dispatcher`，
-  connect 4s / read 6s / write 4s / callTimeout 8s，保留重定向与 `retryOnConnectionFailure`；
-  共享 `http`（供 `GmBridge`/`GM_xmlhttpRequest` 使用）的超时不变。每个请求记录 host、耗时和
-  ok/失败原因（不打印完整 URL/query）。刷新仍由静态单线程 `REFRESH_EXECUTOR` 串行、回调仍经
-  `mainHandler` 回主线程，`App` 的合并、节流与通知去重语义不变。
+- **不再有版本检查**：引擎没有 `refresh`、`MetaUpdateChecker`、`RefreshResult`、`AvailableUpdate`
+  或 metadata 请求；`ScriptStore` 不实现 `MetaUpdateChecker.Store`、也没有 `recordCheck`。脚本表
+  保留 `last_checked_at` 列以兼容旧数据库（seed 时保留旧值），但应用不再写入新的检查时间。
 
 ## Engine 对外 API（`com.lgz.mwishell.engine`）
 
@@ -165,19 +163,6 @@ public final class ScriptRecord {
     public String id, name, version, description, author, runAt, notice, error;
     public String updateUrl, downloadUrl;
     public boolean enabled, installed;
-    public long lastCheckedAt;
-}
-
-public final class AvailableUpdate {
-    public final String id, name, currentVersion, latestVersion;
-}
-
-public final class RefreshResult {
-    public List<String> updated;          // 1.2.0 起恒为空（保留兼容）
-    public List<String> installed;        // 1.2.0 起恒为空（保留兼容）
-    public List<String> errors;           // 失败摘要
-    public List<AvailableUpdate> availableUpdates; // 远端版本更高的脚本；不自动升级
-    public int ready;                     // 当前 enabled && installed 的数量
 }
 
 public final class UserscriptEngine {
@@ -189,7 +174,6 @@ public final class UserscriptEngine {
     public void injectFallback();      // runtime 在 onPageStarted 调，作为旧 WebView 的降级
     public boolean hasInstalledScripts(); // 是否至少有一个脚本已写入（不论是否启用）
     public boolean hasReadyScripts();     // 是否至少有一个 enabled && installed
-    public void refresh(boolean checkUpdates, Consumer<RefreshResult> cb);
     public List<ScriptRecord> getRecords(); // 新列表快照；含 6 条，可被 UI 线程调用
     public void setEnabled(String id, boolean enabled); // 持久化
     public List<MenuCommand> getMenuCommands();
@@ -202,19 +186,12 @@ public final class UserscriptEngine {
 - 构造函数在 `store.ensureCatalog(...)` 后同步 `seedBuiltins()`，所以在 `install()` /
   `loadUrl` 前 `hasInstalledScripts()` 已反映 seed 结果；seed 成功无需等待网络。seed 成功后
   清空 bundle 缓存并在后台预热 enabled+installed 脚本；`setEnabled` 后清缓存并重新预热。
-- `refresh(true)` 调用 `MetaUpdateChecker.check`：只取 6 个来源的 metadata（或脚本头）并比较
-  `@version`，比当前高就放进 `availableUpdates`；6 个请求在共享 worker 池并行，单请求受
-  `metaHttp` 的 callTimeout 8s 约束，整轮 deadline 10s，超时/失败的脚本只记入 `errors`，不影响其他
-  脚本；所有 `recordCheck` 在 refresh 线程按目录顺序执行。只记录检查时间/错误/后续 URL，**不下载
-  `@downloadURL` 或 `@require`，不写脚本，也没有 save-install 入口**。`updated`、`installed`
-  恒为空。`refresh(false)` 不联网，只返回 `ready` 计数（必要时报未安装错误）。
-- `refresh` 在后台线程执行、回调切回主线程；并发调用会合并到同一个进行中的 job；异常收进
-  `errors`，不抛给调用方。刷新后**不要自动 reload WebView**。
+- 引擎不提供版本检查或刷新接口，也不发起 metadata 请求；脚本正文只随 APK 资产更新，由
+  `BuiltinSeeder` 写入。脚本管理需要的 `getRecords()` 与开关 `setEnabled()` 保持不变。
 - `getMenuCommands()` 返回 `MenuCommand{ id, scriptId, label }`；命令回调经
   `invokeMenuCommand(id)` 在页面执行。菜单命令、脚本错误等由页面运行时注册；页面 reload
   后旧命令自然作废。
-- 不要求 engine 直接发系统通知；版本提醒由 runtime 用 `availableUpdates` 构造；
-  GM_notification 的实现可调用 runtime 的
+- 不要求 engine 直接发系统通知；GM_notification 的实现可调用 runtime 的
   `NotificationHelper.showScriptNotification(Context, String scriptId, String title, String text)`。
 
 ## 运行时约定
@@ -239,35 +216,25 @@ public final class UserscriptEngine {
   - `mwi_keepalive_silent`：常驻保活通知，申请 `IMPORTANCE_MIN`（渠道名“后台运行”，FGS 运行期
     系统显示为 LOW）；无声音、无振动、无角标、无亮灯、无 action；旧 `mwi_keepalive` 已删除。
   - `mwi_keepalive_low`：`startForeground` 拒绝 `IMPORTANCE_MIN` 时的 `IMPORTANCE_LOW` 静默兜底。
-  - `mwi_updates`（脚本版本提醒）、`mwi_scripts`（`GM_notification`）：默认重要性。
-- 常驻通知 ID：`1001`，无 actions；内容只有应用名与“点击返回游戏”，点击回游戏。版本提醒
-  （ID `1002`）和脚本通知使用其他 ID，避免覆盖常驻通知。
+  - `mwi_scripts`（`GM_notification`）：默认重要性。
+  - 旧脚本更新提醒渠道 `mwi_updates` 不再创建；`ensureChannels` 启动时删除旧版本遗留的该渠道，
+    并取消旧通知 ID `1002`。
+- 常驻通知 ID：`1001`，无 actions；内容只有应用名与“点击返回游戏”，点击回游戏。脚本通知使用
+  带 `script:<id>` tag 的其他 ID，避免覆盖常驻通知。
 - MainActivity Intent extra（保留兼容）：`com.lgz.mwishell.RELOAD`、`OPEN_SCRIPTS`、`EXIT`；
-  单例/`singleTop` + `onNewIntent` 处理。保活通知没有动作按钮；**版本提醒通知没有任何
-  action，`contentIntent` 只是 `openAppIntent`（不带 `EXTRA_RELOAD`）**，点击只打开应用，
-  不会 reload。
+  单例/`singleTop` + `onNewIntent` 处理。保活通知没有动作按钮。
 - `NotificationHelper` 至少提供：
   - `showScriptNotification(Context, String scriptId, String title, String text)`
-  - `boolean showUpdateNotification(Context, String text)`：`mwi_updates` 渠道、通知 ID `1002`、
-    无 action、`openAppIntent`、`autoCancel` + BigText；标题 `update_notification_title`
-    “发现脚本新版本”，正文 `update_notification_content`。没有通知权限时返回 `false`，不记已提醒。
-  - `cancelUpdateNotification()` 取消这条通知；`buildKeepAliveLowNotification` 兜底。
-- 版本检查（`App` / `MainActivity`）：启动/回到前台做 10 分钟节流，保活服务每 30 分钟检查，
-  也可以手动点 **更多 → 检查脚本更新** 或脚本管理里的 **检查版本**。`App.finishRefresh(result)`
-  从 `availableUpdates` 生成按 `id@latestVersion` 排序的签名，pref `update_notified_signature`
-  去重：新签名且 `showUpdateNotification` 返回 true 才记下；同一个签名只提醒一次；没有更新且
-  之前提醒过时清空 pref 并 `cancelUpdateNotification()`。`lastCheckStartedAt` 在检查完成时更新。
-  自动检查错峰：`maybeCheckUpdatesOnForeground()` 在 `FIRST_FETCH_LOADING`、`FIRST_FETCH_FAILED`
-  或 `PAGE_LOADING` 时直接跳过；冷启动自动检查由 `completeStartupTrace()` 在切到 `PAGE_READY` 之后、
-  `trace.complete()` 之前触发（保留本轮灰显的后台版本检查行）；回到前台时只有页面不处于
-  `PAGE_LOADING`/`FIRST_FETCH_*` 才按 10 分钟节流检查；手动检查与保活服务 30 分钟周期检查不受
-  错峰影响。
-- 脚本管理（`MainActivity`）：`availableUpdateVersions` 按脚本 id 记录远端最新版本，行里显示
-  “发现新版本：当前 → 最新（仅提醒，不会自动更新）”；顶部状态用 `scripts_status_updates_found`
-  （发现 N 个脚本有新版本（仅提醒，不会自动更新））、`scripts_status_up_to_date`
-  （所有脚本均为最新版本）、`scripts_status_mixed` / `scripts_check_errors` /
-  `scripts_check_incomplete` 等；检查按钮文案 `scripts_check_update` =“检查版本”。检查失败
-  只显示错误，不改变已安装脚本。
+  - `ensureChannels(Context)` 创建保活与脚本渠道，并清理旧 `mwi_keepalive`、`mwi_updates` 渠道
+    和旧通知 ID `1002`；`buildKeepAliveLowNotification` 兜底。
+- 应用层不检查脚本更新：`App`、`MainActivity`、`KeepAliveService` 没有启动/回前台节流检查、
+  保活服务周期检查或手动检查入口，也没有脚本更新提醒通知的去重状态与签名 pref；启动日志没有
+  `bg.version_check` 步骤。通知权限提示 prefs `PREF_NOTIFICATION_PROMPTED` 仍用于保活与脚本
+  通知。
+- 脚本管理（`ScriptManager`）：列表行显示名称、版本/作者、来源、错误、兼容性提示和开关；底部
+  只有“重新载入 / 关闭”两个按钮；顶部 `scripts_incompat_notice` 显示兼容性提示，底部
+  `scripts_status` 显示开关后需重新载入的提示，`scripts_summary` 显示启用/安装计数；没有
+  “检查版本”按钮、行内新版本或最后检查时间，也没有顶部的更新检查状态。
 - 首次启动：`createWebViewAndEngine()` 之后，若 `engine == null` 显示 `engine_init_failed`；
   否则若 `!engine.hasInstalledScripts()` 就 `showBuiltinSeedFailure(engine.getSeedError())`
   （`UiMode.FIRST_FETCH_FAILED`，加载层“内置脚本初始化失败”，按钮“重试 / 仍然进入游戏”），
@@ -308,8 +275,9 @@ public final class UserscriptEngine {
   重建 Activity；示例：手势 24dp / 三键 48dp / 手动 80dp。
 - 下拉操作区（`PulldownContainer`）：页面到顶且手势起点在顶部触发区内才可开始下拉；72dp 阈值、
   阻尼 0.8、松手吸附/回弹；展开总空隙 `max(164dp, S_top + 116dp)`（底部安全区不参与）；3 个 56dp
-  圆钮（重新载入 / 脚本管理 / 更多）；更多菜单 9 项按序为 检查脚本更新 / 检查应用更新 /
-  脚本菜单 / 保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 / 退出游戏 / 关于；
+  圆钮（重新载入 / 脚本管理 / 更多）；更多菜单 8 项按序为 检查应用更新 / 脚本菜单 /
+  保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 / 退出游戏 / 关于（没有检查脚本
+  更新的入口）；
   返回优先收起。底部常驻工具栏已移除。
 - 下拉触发区（`PulldownTriggerSettings`，prefs `mwi_pulldown_trigger` / `height_dp`：默认 96、范围
   24–240）：`PulldownContainer.triggerZoneHeightPx` 从容器 y=0 即游戏页面顶部（顶部安全区下方）
@@ -331,18 +299,18 @@ public final class UserscriptEngine {
   JS prompt/输入框等正常。
 - 脚本管理弹窗（1.1.3）：自定义 Dialog（`Theme.MwiShell.Dialog`；window 宽 `min(屏宽-24dp, 600dp)`、
   高 `min(屏高-64dp, 86%屏高)`）；根 `LinearLayout` + `NestedScrollView`（`height=0dp, weight=1`）
-  占中间剩余高度 + 底部自建 3 个等宽等距 `MaterialButton`（重新载入 / 关闭 / 检查版本）；
-  整行可点 toggle 并保留 switch；出现可用新版本时行内显示当前 → 最新版本及“仅提醒”文案。
+  占中间剩余高度 + 底部自建 2 个等宽等距 `MaterialButton`（重新载入 / 关闭）；
+  整行可点 toggle 并保留 switch；没有检查版本按钮或行内新版本/最后检查行。
 - 设计依据：`docs/designs/README.md`（下拉操作区）、`docs/designs/TOP-SAFE-AREA.md`（顶部安全区）；设计图
   为 v1；1.1.4 增加底部安全区与下拉触发区，1.1.5 固定暗色主题，1.1.6 长按 guard，1.2.x 内置脚本、
-  版本只提醒、MWITools DPS 便签卡与归因；以本文件与 README 为准。
+  MWITools DPS 便签卡与归因；1.5.1 移除应用层脚本更新检查；以本文件与 README 为准。
 
 ## 页面生命周期与启动日志（1.4.x）
 
 `StartupTrace` 的步骤 ID 与顺序保持不变：`app.init`、`ui.init`、`webview.create`、
 `scripts.seed`、`scripts.install`、`page.load`、`page.inject`、各启用脚本（按 `@run-at` 稳定排序）、
-`page.domready`、`page.resources`；脚本版本检查另加后台步骤 `bg.version_check`。后台步骤
-（`page.resources`、`bg.version_check`）灰显“后台·不阻塞”，不计入当前项与总耗时。
+`page.domready`、`page.resources`。后台步骤只有 `page.resources`，灰显“后台·不阻塞”，不计入
+当前项与总耗时；1.5.1 起不再有 `bg.version_check`。
 
 - **页面步骤**：`preparePageStartupSteps()` 定义页面步骤；`page.load` 在 `startPageLoadStep()` 开始；
   `page.resources`（“游戏页面加载”，`background=true`）在 `onPageStarted` 开始、`onPageFinished`
@@ -367,9 +335,8 @@ public final class UserscriptEngine {
   重置，等待新的 `pageBoot`。`PAGE_ERROR`/`FIRST_FETCH_FAILED` 之后的导航不会复活失败步骤。
 - **完成收尾**：`completeStartupTrace()` 取消 fallback、15 秒超时与 hide 回调，必要时先切
   `PAGE_READY`；`finalizeLingeringStartupSteps()` 跳过后台 `page.resources`，把未完成的非后台步骤标
-  `SKIPPED`（`page.domready` 用页面超时文案、脚本用脚本超时文案）；然后在 `trace.complete()` 之前调用
-  `maybeCheckUpdatesOnForeground()`，因此本轮仍能看到灰显的后台版本检查行且检查在页面可交互后才开始。
-  `trace.complete()` 后面板保持约 2 秒自动收起，也可点击收起。
+  `SKIPPED`（`page.domready` 用页面超时文案、脚本用脚本超时文案）；然后 `trace.complete()`，
+  面板保持约 2 秒自动收起，也可点击收起。
 - **页面回调**：`onPageCommitVisible` 记录相对页面开始的耗时，并幂等安装 at-top 探针和长按 guard；
   `onPageFinished` 记录 `afterPageStart`、输出 `PagePerf`、再次幂等安装探针/guard；错误页
   （`PAGE_ERROR`/`FIRST_FETCH_*`）不得完成后台资源步骤或覆盖错误层。
@@ -385,11 +352,12 @@ public final class UserscriptEngine {
 
 ## 应用自更新（1.4.0）
 
-手动检查、用户确认后下载、强校验后交给系统安装器；脚本更新（仅提醒）逻辑不变。实现位于
+手动检查、用户确认后下载、强校验后交给系统安装器。实现位于
 `app/src/main/java/com/lgz/mwishell/update/`，UI 接入在 `MainActivity`（菜单 id
 `action_check_app_update`，对话框由 `AppUpdateController.Phase` 驱动）。1.4.1（versionCode 16）
 仅提升应用版本号，作为远程 `update.json` 的更新目标以验证应用内自更新，不改变本节的约定。
-1.5.0（versionCode 17）同样不改变本节的约定；远程 `update.json` 仍为 1.4.1，未发布 1.5.0。
+1.5.0（versionCode 17）与 1.5.1（versionCode 18）同样不改变本节的约定；1.5.1 移除了 app 层
+脚本更新检查，远程 `update.json` 仍为 1.4.1，未发布 1.5.1。
 
 - 入口与清单地址：**更多 → 检查应用更新**；清单 URL 固定为
   `http://101.133.156.172:18080/mwi/update.json`（`AppUpdateController.MANIFEST_URL`）。
@@ -457,22 +425,22 @@ public final class UserscriptEngine {
 ## 启动日志实时上传与 lgz 托管（1.5.0）
 
 每次启动/重载在「启动日志」面板显示的 `StartupTrace` 同时是上传模型：步骤新增、开始、完成、
-失败、跳过、`resetStep` 重置、完成汇总，以及后台步骤（`page.resources`、`bg.version_check`）的
-创建与结束，都会触发快照上报；不等待启动完成，不影响面板与启动耗时。1.5.0 同时合入
+失败、跳过、`resetStep` 重置、完成汇总，以及后台步骤 `page.resources` 的创建与结束，都会触发
+快照上报；不等待启动完成，不影响面板与启动耗时。1.5.0 同时合入
 「页面生命周期与启动日志（1.4.x）」中的 DOM-ready 完成边界、15 秒兜底、后台 `page.resources`、
-错峰/并行版本检查与 bundle 预热；上传直接观察合并后的 trace 状态。
+bundle 预热；上传直接观察合并后的 trace 状态。
 
 - 观察者：`StartupTrace` 提供不可变 `Snapshot`（步骤列表、起止时间、`completed`、`totalMs`、
   `revision`）和 `Listener`。只有真实状态变化才递增 revision 并通知（重复 define/start/finish、
   无变化的 skip、二次 complete、已为 PENDING 的空步骤或已完成/空/未知 id 的 `resetStep` 不通知）；
   `resetStep` 的真实变化同样在锁外回调、不影响其它步骤与总耗时；回调在释放对象锁后执行并隔离
   `RuntimeException`，单个监听器失败不影响启动或其它监听器。完成后 `totalMs` 冻结，后台步骤
-  （晚到的 `page.resources`、启动收尾前创建但完成后才结束的 `bg.version_check`）仍可更新并通知。
+  （如晚到的 `page.resources`）仍可更新并通知。
 - 接入：`App.onCreate` 在定义 `app.init` 前创建 `StartupLogUploader` 并 track 初始 trace
   （reason `cold_start`）；`App.restartStartupTrace(reason)` 在 Activity 重建、手动重载、
   渲染进程重建或其它重启时创建新 trace/session，`MainActivity` 传入 `activity_recreated` /
   `reload` / `renderer_rebuild` / `restart`。启动日志完成后到达的后台步骤更新（如晚到的
-  `page.resources`、版本检查结束）仍发到原会话；二次导航中的 `resetStep` 与随后步骤也作为同一
+  `page.resources`）仍发到原会话；二次导航中的 `resetStep` 与随后步骤也作为同一
   会话的快照上报。
 - 事件：每个会话使用 UUID v4，`seq` 递增，`kind` 首条为 `session`、运行中为 `snapshot`、
   首次完成为 `complete`。**每个请求都是自包含 JSON**（`schemaVersion=1`，完整字段见
@@ -591,7 +559,9 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
 ## 构建与验证
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
-- QA 的验收报告在 `docs/releases/1.0.0.md`。1.5.0 验收 **PASS**（启动日志实时上传与 `lgz` 托管；
+- QA 的验收报告在 `docs/releases/1.0.0.md`。1.5.1 验收 **PASS**（移除 app 层脚本更新检查；
+  自动测试 + debug / release 构建 + 静态检查 + Android 15 / API 35 模拟器，2026-12-29）见
+  `docs/releases/1.5.1.md`；1.5.0 验收 **PASS**（启动日志实时上传与 `lgz` 托管；
   合并后最终回归 + 合并前完整验收，debug 构建 + Android 15 / API 35 模拟器，2026-12-29）见
   `docs/releases/1.5.0.md`；
   1.4.1 验收 **PASS**（应用内自更新端到端，Android 15 /
@@ -601,16 +571,15 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
   **FAIL** 历史（`docs/releases/1.2.0.md`：MWITools 2.1MB 整行读取超 CursorWindow，1.2.1 的
   `loadCode`/`loadRequires` 分块读取修复）。1.1.6、1.1.5、1.1.3 的 PASS 与 1.1.4 的 FAIL 见
   各自 `docs/releases/<版本>.md`。报告必须包含实测证据和残余风险。
-- 自动测试：JUnit 165 项（1.4.1 的 119 项 + 主分支启动边界/并行版本检查 9 项 + 1.5.0 启动日志
-  上传 26 项 + 合并整合新增 `resetStep` 监听测试 3 项 + 内置脚本 `@resource` 支持新增 8 项：
-  `BuiltinSeederTest` 8→11、`MetaParserTest` 8→11、`ScriptStoreMigrationGuardTest` 2→3、
-  `CursorWindowChunkingGuardTest` 4→5；其中 `StartupTraceTest` 21 项、`StartupTraceListenerTest`
-  10 项、`MetaUpdateCheckerTest` 16 项、`StartupLogJsonTest` 9 项、`StartupLogUploaderTest` 10 项；
-  `/private/tmp/mwi-source` 存在时 0 跳过，缺失时 1 项可选在线源检查跳过；`tools/build.sh test`）
-  + Node bootstrap 21 项（含 2 项可选在线源用例；`/private/tmp/mwi-source` 缺失时 19 项通过、
-  2 项跳过）+ server Python 39 项（`server/tests`，有 python3 时由 `tools/build.sh test` 运行）。
-  1.5.0 未构建 release（工作树缺少 release 签名材料），验收使用 `tools/build.sh debug` 产出的
-  最终 `dist/mwi-shell-1.5.0-debug.apk`（versionCode 17，10,079,021 B，SHA-256
+- 自动测试（1.5.1）：`tools/build.sh test` 通过（含 `--rerun-tasks` 复跑）：JUnit **149** 项
+  （20 个测试类，0 失败 / 0 错误 / 0 跳过；`MetaUpdateCheckerTest` 16 项已随 `MetaUpdateChecker`
+  删除，165 − 16 = 149）+ Node bootstrap **21** 项（全部通过，0 跳过）+ server Python **39** 项。
+  `/private/tmp/mwi-source` 存在时 0 跳过，缺失时可选在线源检查跳过。1.5.1 本地构建
+  `dist/mwi-shell-1.5.1.apk`（7,731,528 B）与 `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 B），
+  `tools/verify.sh` 校验签名 / zipalign / 包信息通过；模拟器验收 **PASS**（覆盖升级与 dist debug
+  全新安装两轮），详见 `docs/releases/1.5.1.md` 与 `docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`。
+- 1.5.0（历史）：未构建 release（工作树缺少 release 签名材料），验收使用 `tools/build.sh debug`
+  产出的最终 `dist/mwi-shell-1.5.0-debug.apk`（versionCode 17，10,079,021 B，SHA-256
   `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名）；
   合并后同签名 `adb install -r` 覆盖合并前 debug 包成功并保留数据。
   1.4.1 已通过 `tools/build.sh release` 产出并签名
@@ -618,7 +587,7 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`），1.4.0 产物保留未改动。
   1.4.0 / 1.4.1 已在 Android 15 / API 35 模拟器完成基线与应用内自更新端到端验收（见上）；未在
   真机、API 26–28 真机或其它 ROM 验证，取消下载 / 断网 / 校验失败 / 拒绝授权 / 进程回收等异常
-  分支未端到端实测。独立审查（task-7）无阻断 / 高 / 中问题，低优先级后续项见 `docs/releases/1.4.1.md`。
+  分支未端到端实测。独立审查无阻断 / 高 / 中问题，低优先级后续项见 `docs/releases/1.4.1.md`。
   1.5.0 合并后最终回归（最终 debug 包）在模拟器实测冷启动约 7.18 s 完成、后台
   `page.resources` / `bg.version_check` 在完成后继续补发、查看页 / API 与 healthcheck；
   未在合并后重测停机 / 恢复、systemd `kill -9` 自动重启、`reload` / `renderer_rebuild` reason，

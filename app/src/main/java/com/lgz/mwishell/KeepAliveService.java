@@ -7,18 +7,13 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 import android.os.PowerManager;
 import android.os.Process;
 import android.util.Log;
 
 import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
-
-import com.lgz.mwishell.engine.RefreshResult;
-import com.lgz.mwishell.engine.UserscriptEngine;
 
 /**
  * Foreground service that keeps the game session alive in the background.
@@ -38,9 +33,6 @@ import com.lgz.mwishell.engine.UserscriptEngine;
  *     <li>{@code START_NOT_STICKY}: after the explicit exit the system must not
  *     resurrect the service.</li>
  * </ul>
- *
- * <p>It also owns the in-process 30-minute script update check (a main-looper
- * Handler); the activity additionally throttles startup/resume checks.</p>
  */
 public final class KeepAliveService extends Service {
 
@@ -51,20 +43,8 @@ public final class KeepAliveService extends Service {
 
     private static volatile boolean sRunning = false;
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
-
-    private final Runnable periodicCheck = new Runnable() {
-        @Override
-        public void run() {
-            if (!sRunning) {
-                return;
-            }
-            handler.postDelayed(this, App.PERIODIC_CHECK_INTERVAL_MS);
-            runScriptUpdateCheck();
-        }
-    };
 
     /** True between a successful startForeground and service teardown. */
     public static boolean isRunning() {
@@ -103,7 +83,6 @@ public final class KeepAliveService extends Service {
     public void onCreate() {
         super.onCreate();
         NotificationHelper.ensureChannels(this);
-        handler.postDelayed(periodicCheck, App.PERIODIC_CHECK_INTERVAL_MS);
     }
 
     @Override
@@ -219,20 +198,6 @@ public final class KeepAliveService extends Service {
         }
     }
 
-    private void runScriptUpdateCheck() {
-        App app = App.from(this);
-        UserscriptEngine engine = app.getEngine();
-        if (engine == null) {
-            return;
-        }
-        app.checkForScriptUpdates(result -> {
-            MainActivity activity = app.getResumedActivity();
-            if (activity != null && result != null) {
-                activity.onBackgroundRefreshResult(result);
-            }
-        });
-    }
-
     /**
      * Called when the user removes the app from the recent-tasks screen. This is
      * an explicit user exit, so tear everything down instead of relying on the
@@ -248,7 +213,6 @@ public final class KeepAliveService extends Service {
     private void exitNow() {
         Log.i(TAG, "Explicit exit: cancelling notifications, releasing locks, ending process");
         sRunning = false;
-        handler.removeCallbacksAndMessages(null);
         try {
             NotificationHelper.cancelAll(this);
         } catch (Throwable ignored) {
@@ -268,7 +232,6 @@ public final class KeepAliveService extends Service {
     @Override
     public void onDestroy() {
         sRunning = false;
-        handler.removeCallbacksAndMessages(null);
         releaseLocks();
         try {
             stopForeground(STOP_FOREGROUND_REMOVE);

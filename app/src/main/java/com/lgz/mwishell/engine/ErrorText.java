@@ -1,6 +1,6 @@
 package com.lgz.mwishell.engine;
 
-/** Formats exceptions for {@link RefreshResult#errors} / seed diagnostics. */
+/** Formats exceptions for seed diagnostics and log messages. */
 final class ErrorText {
 
     private ErrorText() {

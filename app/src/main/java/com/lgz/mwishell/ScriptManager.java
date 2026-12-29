@@ -3,7 +3,6 @@ package com.lgz.mwishell;
 import android.app.Dialog;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
-import android.os.Looper;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
@@ -14,27 +13,20 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.snackbar.Snackbar;
-import com.lgz.mwishell.engine.AvailableUpdate;
 import com.lgz.mwishell.engine.MenuCommand;
-import com.lgz.mwishell.engine.RefreshResult;
 import com.lgz.mwishell.engine.ScriptRecord;
 import com.lgz.mwishell.engine.UserscriptEngine;
 
-import java.text.DateFormat;
-import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
- * Script management: foreground/manual update checks and their result
- * handling, the script manager dialog (rows, toggles, reload hint) and the
- * script menu dialog. Extracted unchanged from MainActivity.
+ * Script management: the script manager dialog (rows, toggles, reload hint) and
+ * the script menu dialog. The app does not check or download script updates;
+ * the scripts' own in-page update checks are unaffected.
  */
 final class ScriptManager {
 
@@ -47,152 +39,9 @@ final class ScriptManager {
     private TextView scriptSummaryView;
     private TextView scriptStatusView;
     private boolean scriptsChangedPendingReload;
-    /** Latest version available per script id, from the last refresh result. */
-    private final Map<String, String> availableUpdateVersions = new HashMap<>();
 
     ScriptManager(MainActivity activity) {
         this.activity = activity;
-    }
-
-    // ---------------------------------------------------------------------
-    // Script update results
-    // ---------------------------------------------------------------------
-
-    private static int count(List<String> list) {
-        return list == null ? 0 : list.size();
-    }
-
-    void maybeCheckUpdatesOnForeground() {
-        if (activity.engine == null || activity.rendererLost) {
-            return;
-        }
-        if (activity.uiMode == MainActivity.UiMode.FIRST_FETCH_LOADING
-                || activity.uiMode == MainActivity.UiMode.FIRST_FETCH_FAILED
-                || activity.uiMode == MainActivity.UiMode.PAGE_LOADING) {
-            return;
-        }
-        App app = App.from(activity);
-        if (app.isCheckInFlight() || !app.isForegroundCheckDue()) {
-            return;
-        }
-        // Startup / onResume check, throttled by App to 10 minutes. Updates never
-        // reload the WebView automatically: the result only notifies the user.
-        app.checkForScriptUpdates(result -> onScriptRefreshResult(result, false));
-    }
-
-    /** Called by the periodic service check while the activity is resumed. */
-    void onBackgroundRefreshResult(RefreshResult result) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            if (activity.rootView != null) {
-                activity.rootView.post(() -> onBackgroundRefreshResult(result));
-            }
-            return;
-        }
-        if (!activity.isAlive()) {
-            return;
-        }
-        onScriptRefreshResult(result, false);
-    }
-
-    /**
-     * Common result handler for the periodic, startup, manual and script-manager
-     * version checks (1.2.0). A check only reads source metadata: nothing is
-     * downloaded or applied, so there is never a "重新载入" action here. A newer
-     * version is only a reminder; App.finishRefresh() posts (and dedupes) the
-     * system notification for background checks.
-     */
-    private void onScriptRefreshResult(RefreshResult result, boolean manual) {
-        if (!activity.isAlive()) {
-            return;
-        }
-        boolean dialogOpen = scriptDialog != null && scriptDialog.isShowing();
-        if (result == null) {
-            if (dialogOpen) {
-                if (scriptStatusView != null) {
-                    scriptStatusView.setText(R.string.scripts_check_incomplete);
-                }
-            } else if (manual) {
-                activity.showMessage(activity.getString(R.string.scripts_check_incomplete),
-                        Snackbar.LENGTH_LONG);
-            }
-            return;
-        }
-        int updates = result.availableUpdates == null ? 0 : result.availableUpdates.size();
-        int errors = count(result.errors);
-        rememberAvailableUpdates(result.availableUpdates);
-        if (dialogOpen) {
-            renderScriptDialog();
-            if (scriptStatusView != null) {
-                scriptStatusView.setText(buildRefreshResultStatus(updates, errors));
-            }
-            return;
-        }
-        if (manual) {
-            if (updates > 0) {
-                activity.showMessage(buildRefreshResultStatus(updates, errors),
-                        Snackbar.LENGTH_LONG);
-            } else if (errors > 0) {
-                activity.showMessageWithAction(
-                        activity.getString(R.string.scripts_check_errors, errors),
-                        Snackbar.LENGTH_LONG,
-                        activity.getString(R.string.view_scripts), v -> showScriptsDialog());
-            } else {
-                activity.showMessage(activity.getString(R.string.scripts_status_up_to_date),
-                        Snackbar.LENGTH_SHORT);
-            }
-        } else if (errors > 0) {
-            // Automatic checks: a new-version reminder is handled once per batch
-            // as a system notification (App.finishRefresh); only errors surface
-            // in-app so repeated checks do not keep interrupting the user.
-            activity.showMessageWithAction(
-                    activity.getString(R.string.scripts_check_errors, errors),
-                    Snackbar.LENGTH_LONG,
-                    activity.getString(R.string.view_scripts), v -> showScriptsDialog());
-        }
-    }
-
-    /** Stores the latest available version per script id for the dialog rows. */
-    private void rememberAvailableUpdates(List<AvailableUpdate> updates) {
-        availableUpdateVersions.clear();
-        if (updates == null) {
-            return;
-        }
-        for (AvailableUpdate update : updates) {
-            if (update != null && update.id != null && update.latestVersion != null) {
-                availableUpdateVersions.put(update.id, update.latestVersion);
-            }
-        }
-    }
-
-    /**
-     * @param updates number of scripts with a newer version available
-     * @param errors  number of scripts whose check failed
-     */
-    private String buildRefreshResultStatus(int updates, int errors) {
-        if (updates == 0) {
-            return errors > 0
-                    ? activity.getString(R.string.scripts_check_errors, errors)
-                    : activity.getString(R.string.scripts_status_up_to_date);
-        }
-        if (errors > 0) {
-            return activity.getString(R.string.scripts_status_mixed, updates, errors);
-        }
-        return activity.getString(R.string.scripts_status_updates_found, updates);
-    }
-
-    void checkUpdatesManually() {
-        if (activity.engine == null) {
-            activity.showMessage(activity.getString(R.string.engine_init_failed),
-                    Snackbar.LENGTH_LONG);
-            return;
-        }
-        Toast.makeText(activity, R.string.checking_updates, Toast.LENGTH_SHORT).show();
-        App app = App.from(activity);
-        boolean started = app.checkForScriptUpdates(result -> onScriptRefreshResult(result, true));
-        if (!started && !app.isCheckInFlight()) {
-            activity.showMessage(activity.getString(R.string.scripts_check_failed_to_start),
-                    Snackbar.LENGTH_LONG);
-        }
     }
 
     // ---------------------------------------------------------------------
@@ -228,7 +77,7 @@ final class ScriptManager {
         dialog.setCanceledOnTouchOutside(true);
         scriptDialog = dialog;
 
-        // Three equal-width, equal-gap action buttons (no ButtonBarLayout).
+        // Two equal-width, equal-gap action buttons (no ButtonBarLayout).
         content.findViewById(R.id.scripts_btn_reload).setOnClickListener(v -> {
             // Reload applies all pending enable/disable changes.
             scriptsChangedPendingReload = false;
@@ -236,8 +85,6 @@ final class ScriptManager {
             activity.pageFlow.reloadGame();
         });
         content.findViewById(R.id.scripts_btn_close).setOnClickListener(v -> dialog.dismiss());
-        content.findViewById(R.id.scripts_btn_check_update)
-                .setOnClickListener(v -> checkUpdatesFromScriptDialog());
 
         dialog.setOnShowListener(d -> {
             Window window = dialog.getWindow();
@@ -259,9 +106,6 @@ final class ScriptManager {
                 window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             }
             renderScriptDialog();
-            if (scriptStatusView != null && App.from(activity).isCheckInFlight()) {
-                scriptStatusView.setText(R.string.scripts_checking);
-            }
         });
 
         dialog.setOnDismissListener(d -> {
@@ -281,22 +125,6 @@ final class ScriptManager {
         });
 
         dialog.show();
-    }
-
-    private void checkUpdatesFromScriptDialog() {
-        if (activity.engine == null) {
-            return;
-        }
-        if (scriptStatusView != null) {
-            scriptStatusView.setText(R.string.scripts_checking);
-        }
-        App app = App.from(activity);
-        boolean started = app.checkForScriptUpdates(result -> onScriptRefreshResult(result, true));
-        if (!started && !app.isCheckInFlight()) {
-            if (scriptStatusView != null) {
-                scriptStatusView.setText(R.string.scripts_check_failed_to_start);
-            }
-        }
     }
 
     private void renderScriptDialog() {
@@ -348,8 +176,6 @@ final class ScriptManager {
         TextView nameView = row.findViewById(R.id.script_name);
         TextView metaView = row.findViewById(R.id.script_meta);
         TextView sourceView = row.findViewById(R.id.script_source);
-        TextView lastCheckedView = row.findViewById(R.id.script_last_checked);
-        TextView updateAvailableView = row.findViewById(R.id.script_update_available);
         TextView errorView = row.findViewById(R.id.script_error);
         TextView noticeView = row.findViewById(R.id.script_notice);
         MaterialSwitch enabledSwitch = row.findViewById(R.id.script_switch);
@@ -364,19 +190,6 @@ final class ScriptManager {
         }
         metaView.setText(meta);
 
-        // 1.2.0: version check result only - show the newer version when known;
-        // there is no download/apply action here.
-        String latest = record.id == null ? null : availableUpdateVersions.get(record.id);
-        if (updateAvailableView != null) {
-            if (!TextUtils.isEmpty(latest) && !latest.equals(record.version)) {
-                updateAvailableView.setVisibility(View.VISIBLE);
-                updateAvailableView.setText(activity.getString(
-                        R.string.script_update_available_format, version, latest));
-            } else {
-                updateAvailableView.setVisibility(View.GONE);
-            }
-        }
-
         String source = record.updateUrl;
         if (TextUtils.isEmpty(source)) {
             source = record.downloadUrl;
@@ -384,14 +197,6 @@ final class ScriptManager {
         sourceView.setText(TextUtils.isEmpty(source)
                 ? activity.getString(R.string.script_source_unknown)
                 : activity.getString(R.string.script_source_format, source));
-
-        if (record.lastCheckedAt > 0L) {
-            String time = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                    .format(new Date(record.lastCheckedAt));
-            lastCheckedView.setText(activity.getString(R.string.script_last_checked_format, time));
-        } else {
-            lastCheckedView.setText(R.string.script_last_checked_never);
-        }
 
         if (!TextUtils.isEmpty(record.error)) {
             errorView.setVisibility(View.VISIBLE);

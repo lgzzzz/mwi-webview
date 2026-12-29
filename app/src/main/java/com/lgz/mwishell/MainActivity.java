@@ -21,7 +21,6 @@ import androidx.core.view.WindowCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.snackbar.Snackbar;
-import com.lgz.mwishell.engine.RefreshResult;
 import com.lgz.mwishell.engine.UserscriptEngine;
 
 /**
@@ -173,12 +172,6 @@ public final class MainActivity extends AppCompatActivity {
                 StartupTrace.Status.DONE, null);
         webHost.createWebViewAndEngine();
 
-        if (launchIntent != null && launchIntent.getBooleanExtra(EXTRA_RELOAD, false)) {
-            // A fresh activity is already going to load the URL, which uses the
-            // newest scripts. Just clear the update notification.
-            NotificationHelper.cancelUpdateNotification(this);
-        }
-
         // 1.2.0: the six scripts and their @require libraries are bundled in the
         // APK and seeded synchronously by the engine during construction, so a
         // first launch needs no network access. If seeding failed there is
@@ -204,7 +197,7 @@ public final class MainActivity extends AppCompatActivity {
         }
 
         // Ask for POST_NOTIFICATIONS once on Android 13+; the foreground service
-        // notification and the update notifications rely on it.
+        // notification and script notifications rely on it.
         rootView.postDelayed(systemDialogs::requestNotificationPermissionIfNeeded, 600L);
         appUpdateUi.syncUpdateUi();
     }
@@ -284,7 +277,6 @@ public final class MainActivity extends AppCompatActivity {
         // Returning from a dialog, permission prompt or another app can bring the
         // system bars back; restore the immersive game area.
         safeArea.hideSystemBars();
-        scriptManager.maybeCheckUpdatesOnForeground();
         startup.startStartupTickerIfNeeded();
         appUpdateUi.handleUpdateOnResume();
     }
@@ -334,7 +326,6 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         if (intent.getBooleanExtra(EXTRA_RELOAD, false)) {
-            NotificationHelper.cancelUpdateNotification(this);
             pageFlow.reloadGame();
         }
         if (intent.getBooleanExtra(EXTRA_OPEN_SCRIPTS, false)) {
@@ -378,11 +369,6 @@ public final class MainActivity extends AppCompatActivity {
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         systemDialogs.onRequestPermissionsResult(requestCode, permissions, grantResults);
-    }
-
-    /** Called by the periodic service check while the activity is resumed. */
-    void onBackgroundRefreshResult(RefreshResult result) {
-        scriptManager.onBackgroundRefreshResult(result);
     }
 
     // ---------------------------------------------------------------------

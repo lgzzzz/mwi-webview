@@ -135,6 +135,9 @@ The JVM tests do **not** exercise `MainActivity` dialogs, `PackageManager` reads
 APK, `FileProvider`, the unknown-sources settings intent, the system installer, the
 DOM-ready/interactive startup state machine or its 15 s timeout, `PagePerf`, or
 `GmBridge`'s bundle cache/prefetch or the `resources` field of the script bundle JSON.
+The app-layer script update check was removed in 1.5.1, together with `MetaUpdateChecker`
+and its `MetaUpdateCheckerTest` (16 tests); there is no JVM coverage for any script-update
+check or notification because no such code remains.
 The 1.4.0 / 1.4.1 update paths were covered by
 Android 15 / API 35 emulator QA on 2026-12-28: the 1.4.0 baseline
 ([1.4.0 release doc](releases/1.4.0.md)) and the 1.4.0 → 1.4.1 in-app update end-to-end
@@ -157,15 +160,13 @@ worktree), real devices or mobile browsers, or a dynamic `reload` / `renderer_re
 reason (those paths have unit coverage). Plain HTTP remains a known architectural limit.
 
 Gradle writes XML results under `app/build/test-results/testDebugUnitTest/`.
-The current totals after merging main and adding `@resource` support are JUnit 165 tests
-(1.4.1's 119 + 9 startup-boundary / parallel-check additions + 26 startup-log upload tests +
-3 merged `resetStep` listener tests + 8 `@resource` additions: `BuiltinSeederTest` 8→11,
-`MetaParserTest` 8→11, `ScriptStoreMigrationGuardTest` 2→3, `CursorWindowChunkingGuardTest`
-4→5; `StartupTraceTest` 21, `StartupTraceListenerTest` 10, `MetaUpdateCheckerTest` 16,
-`StartupLogJsonTest` 9, `StartupLogUploaderTest` 10), Node 21 tests (2 optional online-source
-tests) and 39 Python server tests (run by `tools/build.sh test` when `python3` is available).
-With `/private/tmp/mwi-source` present all 165 JUnit / 21 Node tests pass (0 skipped); when
-it is absent, 1 JUnit + 2 Node optional online-source tests are skipped.
+The current 1.5.1 totals from `tools/build.sh test` are JUnit **149** tests (20 test classes;
+0 failures / 0 errors / 0 skipped), Node bootstrap **21** tests (21 pass / 0 fail / 0 skipped)
+and **39** Python server tests (run by `tools/build.sh test` when `python3` is available);
+the initial run and `tools/build.sh test --rerun-tasks` both passed. `MetaUpdateCheckerTest`
+(16 tests) was removed with `MetaUpdateChecker`, so 165 − 16 = 149; the 1.5.0 totals were
+JUnit 165, Node 21 and Python 39. When `/private/tmp/mwi-source` is absent, the optional
+online-source checks are skipped (both ran during the 1.5.1 verification).
 
 ### 1.2.0: bundled scripts + notify-only version check
 
@@ -189,26 +190,6 @@ it is absent, 1 JUnit + 2 Node optional online-source tests are skipped.
     string arrays;
   - the seeder's Store interface (`saveInstalled(row, requires, resources)`) has no
     GM-value methods (GM values cannot be touched).
-- `MetaUpdateCheckerTest` (16 tests) – thread-safe fake metadata fetcher + fake store:
-  - remote newer → `RefreshResult.availableUpdates` entry
-    (`id/name/currentVersion/latestVersion`); `updated`/`installed` stay empty;
-  - same or older remote → no update;
-  - only `@updateURL`s are requested – download URLs are never fetched (a fetcher that
-    would fail on them receives no call);
-  - fetch errors go into `errors`, old script code/version stay intact, a later success
-    clears the row error; `lastCheckedAt` is recorded;
-  - `checkUpdates=false` makes no request; missing installed rows are reported;
-  - a remote `@updateURL` is followed for the next check;
-  - the five-argument overload runs all six fetches concurrently on the supplied
-    executor (they meet at a `CyclicBarrier`; max concurrency is 6), and never fetches a
-    download URL;
-  - a whole-round deadline turns one blocked script into `检查超时` without losing the
-    other scripts' updates; all six rows are recorded once, in `ScriptCatalog.SOURCES`
-    order, on the calling thread, and the late worker cannot write after the deadline;
-  - completions arriving out of order still produce catalog-ordered errors,
-    `availableUpdates` and `recordCheck` calls; all store writes stay on the calling
-    thread; executor rejection is reported once per script; `checkUpdates=false` and
-    missing-row paths make no extra request or write.
 - `ScriptStoreMigrationGuardTest` – source-level guard for DB v3: v2 only adds
   `bundle_hash` via `ALTER TABLE`; v3 only adds the `resources` table via
   `CREATE TABLE IF NOT EXISTS` (no `DROP`/`DELETE`/`onCreate` in `onUpgrade`), and

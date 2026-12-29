@@ -2,7 +2,7 @@ package com.lgz.mwishell.engine;
 
 /**
  * Plain mutable snapshot of one row in the {@code scripts} table. Deliberately free of
- * Android types so the seeding / metadata-check logic can be covered by plain JVM tests.
+ * Android types so the seeding logic can be covered by plain JVM tests.
  */
 final class ScriptRow {
     String id;

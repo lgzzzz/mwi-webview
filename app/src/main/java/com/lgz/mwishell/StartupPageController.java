@@ -201,11 +201,6 @@ final class StartupPageController {
             activity.pageFlow.setUiMode(MainActivity.UiMode.PAGE_READY);
         }
         finalizeLingeringStartupSteps(trace);
-        // Keep the gray "后台·不阻塞" version-check row in this round, but start it
-        // only after the page is interactive (PAGE_READY above) so its network traffic
-        // no longer competes with the first screen. It stays background and never
-        // extends the trace total.
-        activity.scriptManager.maybeCheckUpdatesOnForeground();
         trace.complete();
         startup.stopStartupTicker();
         startup.startupCompletionShown = true;

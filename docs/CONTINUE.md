@@ -39,7 +39,7 @@ tools/build.sh debug
 ```
 
 - `tools/build.sh test`：JUnit 单元测试 + Node bootstrap 测试。
-- `tools/build.sh debug`：生成 `dist/mwi-shell-1.5.0-debug.apk`。没有签名材料时用 Android 默认
+- `tools/build.sh debug`：生成 `dist/mwi-shell-1.5.1-debug.apk`。没有签名材料时用 Android 默认
   debug key（不能覆盖已安装的 release 包，签名不同）；有签名材料时与 release 同签名。
 - `local.properties` 不入库；需要时可在本机创建它指向自己的 SDK。
 
@@ -50,7 +50,7 @@ tools/build.sh debug
 
 ```bash
 chmod 600 keystore/mwi-shell-release.jks keystore.properties
-tools/build.sh release    # -> dist/mwi-shell-1.5.0.apk
+tools/build.sh release    # -> dist/mwi-shell-1.5.1.apk
 ```
 
 未恢复时 `tools/build.sh release` / `assembleRelease` 会明确报错并列出缺少的文件。签名材料绝不
@@ -84,7 +84,8 @@ tools/emulator.sh boot
 - [TESTING.md](TESTING.md)：测试说明
 - [DPS-ATTRIBUTION.md](DPS-ATTRIBUTION.md)：DPS 归因规则、边界与合成测试
 - [qa/README.md](qa/README.md)：QA 文档结构与本地证据说明
-- [releases/1.5.0.md](releases/1.5.0.md)：1.5.0 启动日志实时上传与 `lgz` 托管 QA 验收记录（当前，PASS）
+- [releases/1.5.1.md](releases/1.5.1.md)：1.5.1 移除 app 层脚本更新检查 QA 验收记录（当前，PASS）
+- [releases/1.5.0.md](releases/1.5.0.md)：1.5.0 启动日志实时上传与 `lgz` 托管 QA 验收记录（历史，PASS）
 - [releases/1.4.1.md](releases/1.4.1.md)：1.4.1 应用内自更新端到端 QA 验收记录（历史，PASS）
 - [releases/1.4.0.md](releases/1.4.0.md)：1.4.0 应用自更新基线 QA 验收记录（PASS）
 - [releases/1.3.0.md](releases/1.3.0.md)：1.3.0 QA 验收记录（历史）
@@ -93,16 +94,23 @@ tools/emulator.sh boot
 
 ## 当前状态
 
-- 当前源码版本 1.5.0（versionCode 17），minSdk 26 / targetSdk 35 / compileSdk 35；远程
-  `update.json` 仍指向 1.4.1（versionCode 16），1.5.0 未发布。源码已通过 `tools/build.sh test`
-  （JUnit / Node / server Python；项数见 [README](../README.md) 的「验证与开发」），并构建调试包
-  `dist/mwi-shell-1.5.0-debug.apk`（10,079,021 字节，SHA-256
-  `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`）；1.5.0 release 本次未构建
-  （工作树缺少 release 签名材料）。已发布 1.4.1 的 release 包 `dist/mwi-shell-1.4.1.apk`
-  （7,419,622 字节，SHA-256 `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）
-  与 1.4.0 的产物 `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
+- 当前源码版本 1.5.1（versionCode 18），minSdk 26 / targetSdk 35 / compileSdk 35；远程
+  `update.json` 仍指向 1.4.1（versionCode 16），1.5.1 未发布。1.5.1 移除了 app 层的脚本更新
+  检查（见 [README](../README.md) 的「脚本更新」与 [ARCHITECTURE.md](ARCHITECTURE.md)）。
+  `tools/build.sh test` 通过：JUnit 149 / Node bootstrap 21 / server Python 39；本地构建
+  `dist/mwi-shell-1.5.1.apk`（7,731,528 字节，SHA-256
+  `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`）与
+  `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 字节，SHA-256
+  `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`）。
+- **1.5.1 的 QA 验收结论为 PASS**（移除 app 层脚本更新检查，debug 构建 + Android 15 / API 35
+  模拟器，2026-12-29），详见 [releases/1.5.1.md](releases/1.5.1.md) 与本机证据
+  `docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`（gitignored）；该版本未发布，远端仍为
+  1.4.1。
+- 已发布 1.4.1 的 release 包 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
+  `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）与 1.4.0 的产物
+  `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
   `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）保留未改动。
-- **1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
+- **1.5.0 的 QA 验收结论为 PASS**（历史；启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
   API 35 模拟器，2026-12-29），详见 [releases/1.5.0.md](releases/1.5.0.md)；该版本未发布，
   远端仍为 1.4.1。
 - 1.4.1 是用于验证应用内自更新的已发布版本，包含 1.4.0 全部能力（应用自身更新入口在

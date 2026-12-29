@@ -42,7 +42,7 @@ final class PulldownActions {
 
     void onPulldownMoreClicked() {
         // The same three actions live only in the pull-down action area now;
-        // "更多" opens the nine-item menu anchored to its round button.
+        // "更多" opens the eight-item menu anchored to its round button.
         View anchor = activity.findViewById(R.id.pulldown_more);
         if (anchor == null) {
             return;
@@ -54,18 +54,13 @@ final class PulldownActions {
     }
 
     /**
-     * Shared handler for the nine "更多" menu items: 检查脚本更新 / 检查应用更新 /
-     * 脚本菜单 / 保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 /
-     * 退出游戏 / 关于. Selecting any action collapses the action area first
-     * (点击动作执行并收起).
+     * Shared handler for the eight "更多" menu items: 检查应用更新 / 脚本菜单 /
+     * 保活状态与电池优化 / 顶部安全区 / 底部安全区 / 下拉触发区 / 退出游戏 / 关于
+     * (no script update check). Selecting any action collapses the action area
+     * first (点击动作执行并收起).
      */
     private boolean onMoreMenuItemClick(MenuItem item) {
         int id = item.getItemId();
-        if (id == R.id.action_check_updates) {
-            collapsePulldown();
-            activity.scriptManager.checkUpdatesManually();
-            return true;
-        }
         if (id == R.id.action_check_app_update) {
             collapsePulldown();
             activity.appUpdateUi.onCheckAppUpdateClicked();
