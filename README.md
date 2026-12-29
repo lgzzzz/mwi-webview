@@ -11,29 +11,36 @@
 每次启动/重载的「启动日志」会在步骤变化时实时上传到远程主机 `lgz`（见「启动日志」）。
 
 **当前源码版本：1.5.1（versionCode 18）**<br>
-**构建/发布状态：** 1.5.1 移除了 app 层的脚本更新检查（自动检查、更多菜单「检查脚本更新」、
+**构建/发布状态：已发布。** 1.5.1 移除了 app 层的脚本更新检查（自动检查、更多菜单「检查脚本更新」、
 脚本管理「检查版本」与新版本提示、`mwi_updates` 通知渠道与 1002 通知）；旧版本遗留的
-`mwi_updates` 渠道与 1002 通知会在启动时清理，内置脚本自身的页面内更新检查不变。远程
-`update.json` 仍为 1.4.1（versionCode 16），1.5.1 未发布。本地构建了 release 包
-`dist/mwi-shell-1.5.1.apk`（7,731,528 字节，SHA-256
-`73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`，v2 release 签名，证书
+`mwi_updates` 渠道与 1002 通知会在启动时清理，内置脚本自身的页面内更新检查不变。代码已推送到
+`origin/main`（`bbba52a`）；远程 `update.json` 已指向 1.5.1：`versionCode` 18、`versionName`
+"1.5.1"、`apkUrl` `http://101.133.156.172:18080/mwi/mwi-shell-1.5.1.apk`、`sizeBytes` 7,731,528、
+`sha256` `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`（manifest 683 字节，
+SHA-256 `8c583d2db038ad95ac01a1713f96bd410ea1c77ab99188be5efedf542a0cd6ba`）。本地构建了 release 包
+`dist/mwi-shell-1.5.1.apk`（7,731,528 字节，SHA-256 同上，v2 release 签名，证书
 SHA-256 `a6058156696a48487e89be30ae0e6a6a69d7a6312a91beceb29bbcab0bb541a8`）与调试包
 `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 字节，SHA-256
 `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`，与 release 同证书）。
 
-**已发布版本：1.4.1（versionCode 16）**<br>
-**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.4.1.apk` · Android 8.0+ · 约 7.1 MB（7,419,622 字节）<br>
-**SHA-256：** `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`
+**已发布版本：1.5.1（versionCode 18）**<br>
+**安装包：** APK 是本地构建产物，不入库；按「验证与开发」的从源码构建步骤在本地生成 `dist/mwi-shell-1.5.1.apk` · Android 8.0+ · 约 7.4 MB（7,731,528 字节）<br>
+**SHA-256：** `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`
 
 校验：`cd dist && shasum -a 256 -c SHA256SUMS`。同目录的调试包
-`dist/mwi-shell-1.4.1-debug.apk`（8,929,327 字节，SHA-256
-`fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`，允许 WebView DevTools）
-和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；已发布版本升级
-请使用 1.4.1。
+`dist/mwi-shell-1.5.1-debug.apk`（9,244,657 字节，SHA-256
+`892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`，与 release 同证书，允许
+WebView DevTools）和 `SHA256SUMS` 同样是本地产物。旧版本地构建产物保留在本机 `dist/`，不入库；
+已发布版本升级请使用 1.5.1。1.5.0（versionCode 17）曾作为发布版本（发布前 `update.json` 指向
+1.5.0，APK 7,434,778 字节，SHA-256
+`c8f268efe9164be7e83de6d241dca23a7655a3d0b88f64f86c07b42193fcc2dd`），现已被 1.5.1 取代；
+1.5.0 与 1.4.1 的 APK 仍保留在远端服务器，旧版本地构建产物也保留在本机 `dist/`（如
+`dist/mwi-shell-1.5.0.apk`、`dist/mwi-shell-1.4.1.apk` 与各自 debug 包）。
 **1.5.1 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
 「验证与开发」及 [1.5.1 发布文档](docs/releases/1.5.1.md)）：1.5.0 → 1.5.1 覆盖升级保留数据，
 旧 `mwi_updates` 渠道与 1002 通知已清理；启动完成 15 步且无 `bg.version_check`、更多菜单 8 项、
-脚本管理仅「重新载入 / 关闭」两按钮、6 个脚本注入正常。
+脚本管理仅「重新载入 / 关闭」两按钮、6 个脚本注入正常；发布后 1.5.0 → 1.5.1 应用内更新（检查、
+下载校验、系统安装）端到端验收通过。
 **1.5.0 的 QA 验收结论为 PASS**（2026-12-29，debug 构建 + Android 15 / API 35 模拟器；详见
 「验证与开发」及 [1.5.0 发布文档](docs/releases/1.5.0.md)）：合并后最终构建冷启动约
 7.18 s 完成并继续补发后台步骤；服务停机、systemd 自动重启与原更新通道完整回归在合并前验收
@@ -157,7 +164,10 @@ DOM 就绪后若仍有脚本未上报结果，最多再等 2 秒，超时的脚�
 ## 应用自身更新
 
 - 入口：**更多 → 检查应用更新**。只在手动点击时检查，不在后台自动检查、自动下载或自动安装。
-- 当前远程 `update.json` 仍指向 1.4.1（versionCode 16）；1.5.1 源码版本尚未发布到更新清单。
+- 当前远程 `update.json` 指向 1.5.1（versionCode 18；`apkUrl`
+  `http://101.133.156.172:18080/mwi/mwi-shell-1.5.1.apk`，7,731,528 字节，SHA-256
+  `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`）。运行 1.5.0 时可在应用内
+  检查到 1.5.1，确认后下载、校验并经系统安装器覆盖安装（2026-12-29 模拟器端到端已验证）。
 - 更新清单地址固定为 `http://101.133.156.172:18080/mwi/update.json`。应用仅对 `101.133.156.172`
   放行明文 HTTP，其余域名仍强制 HTTPS。
 - 状态与操作：
@@ -394,7 +404,8 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
 
 **1.5.1 的 QA 验收结论为 PASS**（移除 app 层脚本更新检查，debug 构建 + Android 15 / API 35
 模拟器，2026-12-29），详见 [docs/releases/1.5.1.md](docs/releases/1.5.1.md) 与本机证据
-`docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`（证据目录被 gitignore、仅本机保留）：
+`docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`、`publish/summary.md`（证据目录被
+gitignore、仅本机保留）：
 
 - `tools/build.sh test` 通过（含 `--rerun-tasks` 非缓存复跑）：JUnit **149** 项（20 个测试类，
   0 失败 / 0 错误 / 0 跳过；`MetaUpdateCheckerTest` 16 项已删除，165 − 16 = 149）+ Node bootstrap
@@ -413,8 +424,29 @@ LOW 显示），无声音、无振动、无角标、无亮灯；通知只显示�
   6 个脚本注入成功，无 FATAL / ANR / crash。`dist/mwi-shell-1.5.1-debug.apk` 全新安装复核
   `steps=15`、6 脚本注入、无旧错误行。
 - 静态检查：`node docs/qa/source_audit.mjs` **66/66 PASS**；APK 资源 / DEX 中旧字符串、旧菜单项、
-  旧类与旧 API 均为 0（仅 legacy 清理常量）。release APK 未上机运行、页面未登录游戏、未执行应用
-  自更新下载 / 安装、未直接查询远端上传 trace；局限见 1.5.1 发布文档。
+  旧类与旧 API 均为 0（仅 legacy 清理常量）。
+- **推送与发布（2026-12-29）**：代码已 fast-forward 推送到 `origin/main`（`0cc3c9c..bbba52a`，
+  远端 HEAD `bbba52a`，含前一个未推送提交 `371633a`）；1.5.1 APK 与 `update.json` 已原子发布到
+  `lgz`（未运行 `server/deploy.sh`，未修改服务端代码；旧 1.5.0 / 1.4.1 APK 保留）。新 manifest
+  683 字节（SHA-256 `8c583d2db038ad95ac01a1713f96bd410ea1c77ab99188be5efedf542a0cd6ba`），字段为
+  `versionCode` 18 / `versionName` "1.5.1" / `apkUrl`
+  `http://101.133.156.172:18080/mwi/mwi-shell-1.5.1.apk` / `sha256`
+  `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d` / `sizeBytes` 7,731,528；
+  旧 manifest 曾指向 1.5.0（versionCode 17，7,434,778 字节，SHA-256 `c8f268ef…cc2dd`）并已备份。
+  公网验证：`GET /mwi/update.json` 200（683 字节，正文与本地新 manifest 逐字节一致）、
+  `HEAD /mwi/mwi-shell-1.5.1.apk` 200（7,731,528 字节）、实际公网下载 APK 与本地 release 包逐字节
+  一致，旧 1.5.0 / 1.4.1 APK HEAD 仍 200，`healthcheck.sh` 输出 `HEALTH: OK`，远端 `server.log`
+  记录发布与 e2e 请求。
+- **应用内更新 e2e（1.5.0 → 1.5.1）**：AVD `mwi_api35` 全新安装 `dist/mwi-shell-1.5.0.apk`
+  （versionCode 17）→ 更多 → 检查应用更新 → “发现新版本 1.5.1（versionCode 18，7,731,528 字节）”
+  → 立即更新 → 下载并校验完成“更新已下载” → 立即安装 → 首次引导允许“安装未知应用” → 系统安装器
+  确认 Update → `App installed`；`dumpsys package` 为 versionCode 18 / versionName 1.5.1
+  （`firstInstallTime` 保留、`lastUpdateTime` 更新）；启动 1.5.1：更多菜单 8 项且无「检查脚本更新」，
+  再次检查更新显示“已是最新版本 1.5.1（versionCode 18）”；无 FATAL / ANR，crash buffer 0 行。
+  证据在 `docs/qa/evidence/script-update-removal-1.5.1/publish/`（`summary.md`、旧/新 manifest、
+  上传日志、公网头/正文/下载校验、healthcheck、`server.log` 摘录、e2e 截图/XML）。
+- 仍未覆盖：页面未登录游戏，未做真实游戏内操作、游戏页脚本菜单或脚本页面内更新检查实测；未直接
+  查询远端上传 trace；未在真机、其他 Android 版本或厂商 ROM 验证。局限见 1.5.1 发布文档。
 
 **1.5.0 的 QA 验收结论为 PASS**（启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
 API 35 模拟器，2026-12-29），详见 [docs/releases/1.5.0.md](docs/releases/1.5.0.md)。
@@ -432,7 +464,7 @@ API 35 模拟器，2026-12-29），详见 [docs/releases/1.5.0.md](docs/releases
 - 最终 `dist/mwi-shell-1.5.0-debug.apk` 为 **10,079,021 字节**，SHA-256
   `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名；同签名
   `adb install -r` 覆盖合并前 debug 包成功并保留数据。未构建 release，远程 `update.json` 仍为
-  1.4.1（versionCode 16），未发布 1.5.0。
+  1.4.1（versionCode 16），未发布 1.5.0（当时状态；1.5.0 后续曾作为发布版本，现由 1.5.1 取代）。
 - **实时上报与完成边界**：13:47:26 冷启动（`LaunchState: COLD`，TotalTime 2609 ms）；
   13:47:27.020 首次看到进行中会话 `completed=false`、`seq=2`；启动中观察到 9 个未完成状态
   （`seq 2→15`）；13:47:34.231 首次完成，`seq=17`、`kind=complete`、`totalMs=7181`、16 步，

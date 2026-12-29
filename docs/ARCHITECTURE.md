@@ -21,8 +21,8 @@
 - applicationId / namespace：`com.lgz.mwishell`
 - 应用名：`银河奶牛放置`
 - minSdk 26，compileSdk 35，targetSdk 35
-- versionCode 18，versionName `1.5.1`（移除 app 层脚本更新检查；远程 `update.json` 仍为
-  1.4.1 / versionCode 16，1.5.1 未发布）
+- versionCode 18，versionName `1.5.1`（移除 app 层脚本更新检查；远程 `update.json` 已为
+  1.5.1 / versionCode 18）
 - Java 17 源码级别；Java/Kotlin 均可但请保持 Java 为主，避免额外插件。
 - 依赖：appcompat 1.7.0、material 1.12.0、webkit 1.12.1、okhttp 4.12.0
 - 主 Activity：`com.lgz.mwishell.MainActivity`
@@ -35,11 +35,19 @@
   `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 B；SHA-256
   `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`；同证书，可调试）。
   `dist/SHA256SUMS` 已更新为 1.5.1 release APK。
+- 当前已发布版本 1.5.1（versionCode 18）：`update.json` 已指向 1.5.1（`apkUrl`
+  `http://101.133.156.172:18080/mwi/mwi-shell-1.5.1.apk`，7,731,528 B，SHA-256 同上；manifest
+  683 B，SHA-256 `8c583d2db038ad95ac01a1713f96bd410ea1c77ab99188be5efedf542a0cd6ba`）；
+  代码已推送 `origin/main`（`bbba52a`），并已通过 1.5.0 → 1.5.1 应用内更新端到端验收。
+  旧 1.5.0（versionCode 17，7,434,778 B，旧 manifest 曾指向它）与 1.4.1（versionCode 16）作为
+  历史已发布版本，其 APK 仍保留在远端。
 - 上一版 1.5.0（versionCode 17）最终验收构建（本地构建产物，`dist/` 已 gitignore、不入库）：
   `dist/mwi-shell-1.5.0-debug.apk`（10,079,021 B；SHA-256
   `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`；v2 调试签名）。
-  1.5.0 release 未构建（工作树缺少 release 签名材料）。
-- 当前已发布版本仍为 1.4.1（versionCode 16，本地构建产物，不入库）：
+  1.5.0 当时未构建 release（工作树缺少 release 签名材料）；后续已作为发布版本发布 release APK
+  （`dist/mwi-shell-1.5.0.apk`，7,434,778 B，SHA-256
+  `c8f268efe9164be7e83de6d241dca23a7655a3d0b88f64f86c07b42193fcc2dd`），现被 1.5.1 取代。
+- 历史已发布版本 1.4.1（versionCode 16，本地构建产物，不入库）：
   `dist/mwi-shell-1.4.1.apk`（7,419,622 B；SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）
 - 上一版 1.4.0（versionCode 15，首个包含应用自更新能力的版本）的本机产物保留为
@@ -357,7 +365,10 @@ public final class UserscriptEngine {
 `action_check_app_update`，对话框由 `AppUpdateController.Phase` 驱动）。1.4.1（versionCode 16）
 仅提升应用版本号，作为远程 `update.json` 的更新目标以验证应用内自更新，不改变本节的约定。
 1.5.0（versionCode 17）与 1.5.1（versionCode 18）同样不改变本节的约定；1.5.1 移除了 app 层
-脚本更新检查，远程 `update.json` 仍为 1.4.1，未发布 1.5.1。
+脚本更新检查并已发布：远程 `update.json` 指向 1.5.1（versionCode 18，7,731,528 B，SHA-256
+`73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`），旧 1.5.0 / 1.4.1 APK
+仍保留在远端。2026-12-29 已在模拟器上端到端验证 1.5.0 → 检查应用更新 → 下载并校验 → 系统安装器
+确认 → 1.5.1（`firstInstallTime` 保留，再次检查显示“已是最新版本”）。
 
 - 入口与清单地址：**更多 → 检查应用更新**；清单 URL 固定为
   `http://101.133.156.172:18080/mwi/update.json`（`AppUpdateController.MANIFEST_URL`）。
@@ -560,7 +571,8 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
 
 - builder 负责 SDK/Gradle/AVD 路径与 `tools/build.sh`，最终写清如何复现。
 - QA 的验收报告在 `docs/releases/1.0.0.md`。1.5.1 验收 **PASS**（移除 app 层脚本更新检查；
-  自动测试 + debug / release 构建 + 静态检查 + Android 15 / API 35 模拟器，2026-12-29）见
+  自动测试 + debug / release 构建 + 静态检查 + Android 15 / API 35 模拟器；随后已推送
+  `origin/main` 并发布到 `lgz`，1.5.0 → 1.5.1 应用内更新 e2e 通过，2026-12-29）见
   `docs/releases/1.5.1.md`；1.5.0 验收 **PASS**（启动日志实时上传与 `lgz` 托管；
   合并后最终回归 + 合并前完整验收，debug 构建 + Android 15 / API 35 模拟器，2026-12-29）见
   `docs/releases/1.5.0.md`；
@@ -577,7 +589,11 @@ pMap 完整性、parry 是否增加 `attackAttemptCounter`、parry 属性可得�
   `/private/tmp/mwi-source` 存在时 0 跳过，缺失时可选在线源检查跳过。1.5.1 本地构建
   `dist/mwi-shell-1.5.1.apk`（7,731,528 B）与 `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 B），
   `tools/verify.sh` 校验签名 / zipalign / 包信息通过；模拟器验收 **PASS**（覆盖升级与 dist debug
-  全新安装两轮），详见 `docs/releases/1.5.1.md` 与 `docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`。
+  全新安装两轮）。1.5.1 已推送到 `origin/main`（`bbba52a`）并发布到 `lgz`：`update.json` 指向
+  1.5.1（versionCode 18，7,731,528 B，SHA-256 `73ae2eab…ce23d`；manifest 683 B /
+  `8c583d2d…6ba`），旧 1.5.0 / 1.4.1 APK 保留；公网 GET/HEAD/下载、healthcheck 与 1.5.0 → 1.5.1
+  应用内更新 e2e 均通过。详见 `docs/releases/1.5.1.md` 与
+  `docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`、`publish/summary.md`。
 - 1.5.0（历史）：未构建 release（工作树缺少 release 签名材料），验收使用 `tools/build.sh debug`
   产出的最终 `dist/mwi-shell-1.5.0-debug.apk`（versionCode 17，10,079,021 B，SHA-256
   `a15247b70d4ef56d3aecd818f2cda9718cfa32f59804a1a4758ee893a849fb2f`，v2 调试签名）；

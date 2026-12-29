@@ -14,10 +14,11 @@
 | [PLAN.md](PLAN.md) | 最初的 QA 计划与验收清单 |
 | [PLAN-1.1.4.md](PLAN-1.1.4.md)、[PLAN-1.2.0.md](PLAN-1.2.0.md) | 对应版本的验收准备 |
 
-各版本 QA 验收记录已合并到 `docs/releases/<版本>.md`（1.0.0–1.5.0，版本索引见根
-[CHANGELOG.md](../../CHANGELOG.md)）；当前验收结论以 [1.5.0 发布文档](../releases/1.5.0.md) 为准
-（1.4.1、1.4.0 历史版本同为 PASS；1.5.0 合并后回归与合并前完整验收均为 PASS，仅验收 debug 构建，
-最终 debug 包 10,079,021 字节 / SHA-256 `a15247b7…9fb2f`；未构建 release、未发布到 `update.json`）。
+各版本 QA 验收记录已合并到 `docs/releases/<版本>.md`（1.0.0–1.5.1，版本索引见根
+[CHANGELOG.md](../../CHANGELOG.md)）；当前验收结论以 [1.5.1 发布文档](../releases/1.5.1.md) 为准
+（PASS：移除 app 层脚本更新检查，已发布，含 1.5.0 → 1.5.1 应用内更新 e2e；1.5.0、1.4.1、1.4.0 为
+历史版本，结论同为 PASS；1.5.0 发布前验收时为 debug 构建，10,079,021 字节 / SHA-256
+`a15247b7…9fb2f`，后续曾作为发布版本，现由 1.5.1 取代）。
 
 ## 脚本
 
@@ -56,3 +57,11 @@
 合并后回归未重测停机 / 恢复、systemd 自动重启与主机重启，相关覆盖仅来自合并前验收；
 `reload` / `renderer_rebuild` reason 在两轮均未动态验证，仅有单测与静态审查覆盖。详见
 [1.5.0 发布文档](../releases/1.5.0.md)。
+
+1.5.1 的验收与发布证据在本机 `docs/qa/evidence/script-update-removal-1.5.1/`（均被 gitignore、不随
+仓库分发）：`SUMMARY.md` 为验证汇总（`tests/`、`build/`、`apk/`、`source-audit/`、`emulator/`），
+`publish/summary.md` 为推送与发布汇总（`publish/` 含旧/新 `update.json`、上传日志、公网 HEAD/GET/
+下载校验、healthcheck、`server.log` 摘录与 1.5.0 → 1.5.1 应用内更新 e2e 截图/XML）；使用 release
+包 `dist/mwi-shell-1.5.1.apk`（7,731,528 字节 / SHA-256
+`73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`）。详见
+[1.5.1 发布文档](../releases/1.5.1.md)。

@@ -105,13 +105,19 @@ tools/emulator.sh stop
   `dist/mwi-shell-1.5.1-debug.apk`（9,244,657 B；SHA-256
   `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`；同证书，debuggable）；
   `tools/verify.sh` 对两包均校验签名 / zipalign / 包信息通过，`dist/SHA256SUMS` 已更新为 1.5.1
-  release APK。1.5.1 未发布，远程 `update.json` 仍为 1.4.1。
-- 已发布 1.4.1（versionCode 16）：本地产物：
+  release APK。1.5.1 已发布：远程 `update.json` 指向 1.5.1（`apkUrl`
+  `http://101.133.156.172:18080/mwi/mwi-shell-1.5.1.apk`，7,731,528 B，SHA-256
+  `73ae2eab…ce23d`；manifest 683 B，SHA-256 `8c583d2db038ad95ac01a1713f96bd410ea1c77ab99188be5efedf542a0cd6ba`），
+  当前已发布版本为 1.5.1（versionCode 18）；旧 1.5.0（7,434,778 B，`c8f268ef…cc2dd`）与 1.4.1
+  APK 仍保留在远端。
+- 历史已发布版本 1.4.1（versionCode 16，本地产物）：
   `dist/mwi-shell-1.4.1.apk`（7,419,622 B；SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）与
   `dist/mwi-shell-1.4.1-debug.apk`（8,929,327 B；SHA-256
   `fad8f5556dda1598514fcd5efdd5b2e1f5d9ad4ce05942f66f00135cf23b571c`）。
-- 上一版 1.4.0 的本地 release 产物保留为 `dist/mwi-shell-1.4.0.apk`（7,419,618 B；SHA-256
+- 1.5.0（versionCode 17）的本地 release 产物为 `dist/mwi-shell-1.5.0.apk`（7,434,778 B；SHA-256
+  `c8f268efe9164be7e83de6d241dca23a7655a3d0b88f64f86c07b42193fcc2dd`），曾作为发布版本，现由
+  1.5.1 取代。1.4.0 的本地 release 产物保留为 `dist/mwi-shell-1.4.0.apk`（7,419,618 B；SHA-256
   `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`，未改动），作为验证应用内自更新的基线。
 - QA 验收（2026-12-28，Android 15 / API 35 模拟器）：1.4.0 基线 **PASS**
   （[releases/1.4.0.md](releases/1.4.0.md)），1.4.1 应用内更新端到端 **PASS**
@@ -120,8 +126,11 @@ tools/emulator.sh stop
 - 1.5.1 的 QA 验收结论为 **PASS**（2026-12-29，Android 15 / API 35 模拟器；移除 app 层脚本更新
   检查）：自动测试 JUnit 149 / Node bootstrap 21 / server Python 39 全通过，覆盖升级与 dist debug
   全新安装两轮通过（启动 15 步、无 `bg.version_check` / 脚本更新日志 / 1002 通知、旧
-  `mwi_updates` 渠道清理、更多菜单 8 项、脚本管理两按钮、6 个脚本注入）；详见
-  [releases/1.5.1.md](releases/1.5.1.md)。
+  `mwi_updates` 渠道清理、更多菜单 8 项、脚本管理两按钮、6 个脚本注入）；2026-12-29 已推送
+  `origin/main`（`bbba52a`）、发布 `update.json` / APK 到 `lgz`（公网 GET/HEAD/下载、healthcheck
+  通过），并完成 1.5.0 → 1.5.1 应用内更新（检查 → 下载校验 → 系统安装 → 1.5.1 已是最新）e2e
+  **PASS**；详见 [releases/1.5.1.md](releases/1.5.1.md) 与本机证据
+  `docs/qa/evidence/script-update-removal-1.5.1/`（`SUMMARY.md`、`publish/summary.md`）。
 - 1.4.0 的应用更新实现与校验约定见 [ARCHITECTURE.md](ARCHITECTURE.md) 的「应用自更新」；新增
   `com.lgz.mwishell.update` 纯 JVM 单测 55 项（见 [TESTING.md](TESTING.md)）。
 - 每次 `tools/build.sh release|debug` 打印实际文件与 sha256；`tools/verify.sh`

@@ -54,15 +54,20 @@ chmod 600 keystore/mwi-shell-release.jks keystore.properties
 
 ```bash
 source tools/android-env.sh
-$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.4.1.apk
-$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.4.1.apk | head -3
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs dist/mwi-shell-1.5.1.apk
+$ANDROID_HOME/build-tools/35.0.0/aapt2 dump badging dist/mwi-shell-1.5.1.apk | head -3
 ```
 
-当前 release `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
-`b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）经 `apksigner verify`
-为 v2 签名，证书 SHA-256 与上面的指纹一致。上一版 `dist/mwi-shell-1.4.0.apk` 保留未改动。
-1.4.0 → 1.4.1 的应用内覆盖升级已由 Android 15 / API 35 模拟器端到端验收验证保持同一证书
-（[releases/1.4.1.md](releases/1.4.1.md)）。
+当前已发布版本的 release `dist/mwi-shell-1.5.1.apk`（7,731,528 字节，SHA-256
+`73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`）经 `apksigner verify`
+为 v2 签名，证书 SHA-256 与上面的指纹一致；调试包 `dist/mwi-shell-1.5.1-debug.apk` 使用同一证书。
+远端 `update.json` 已指向 1.5.1（versionCode 18），其 APK 与本地 release 包逐字节一致。
+历史发布版本 1.4.1（`dist/mwi-shell-1.4.1.apk`，7,419,622 字节，SHA-256
+`b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）与 1.5.0
+（7,434,778 字节，SHA-256 `c8f268efe9164be7e83de6d241dca23a7655a3d0b88f64f86c07b42193fcc2dd`）
+的 APK 仍保留在远端；1.4.0 本地产物保留未改动。
+1.4.0 → 1.4.1 与 1.5.0 → 1.5.1 的应用内覆盖升级已由 Android 15 / API 35 模拟器端到端验收验证
+保持同一证书（[releases/1.4.1.md](releases/1.4.1.md)、[releases/1.5.1.md](releases/1.5.1.md)）。
 
 ## 重新生成（仅当确定要换签名）
 

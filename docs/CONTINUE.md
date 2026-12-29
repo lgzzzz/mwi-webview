@@ -95,8 +95,10 @@ tools/emulator.sh boot
 ## 当前状态
 
 - 当前源码版本 1.5.1（versionCode 18），minSdk 26 / targetSdk 35 / compileSdk 35；远程
-  `update.json` 仍指向 1.4.1（versionCode 16），1.5.1 未发布。1.5.1 移除了 app 层的脚本更新
-  检查（见 [README](../README.md) 的「脚本更新」与 [ARCHITECTURE.md](ARCHITECTURE.md)）。
+  `update.json` 已指向 1.5.1（versionCode 18，7,731,528 字节，SHA-256
+  `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`），1.5.1 已发布。1.5.1
+  移除了 app 层的脚本更新检查（见 [README](../README.md) 的「脚本更新」与
+  [ARCHITECTURE.md](ARCHITECTURE.md)）。
   `tools/build.sh test` 通过：JUnit 149 / Node bootstrap 21 / server Python 39；本地构建
   `dist/mwi-shell-1.5.1.apk`（7,731,528 字节，SHA-256
   `73ae2eab6aa7a1e6a8447fdafffa3f859865cf3bc95dfcdb69193546cbace23d`）与
@@ -104,18 +106,24 @@ tools/emulator.sh boot
   `892cb104d48157ce33d1e0aae7a6c869a1f598f6ab1b3c532a9aa4e162531df9`）。
 - **1.5.1 的 QA 验收结论为 PASS**（移除 app 层脚本更新检查，debug 构建 + Android 15 / API 35
   模拟器，2026-12-29），详见 [releases/1.5.1.md](releases/1.5.1.md) 与本机证据
-  `docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`（gitignored）；该版本未发布，远端仍为
-  1.4.1。
-- 已发布 1.4.1 的 release 包 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
+  `docs/qa/evidence/script-update-removal-1.5.1/SUMMARY.md`、`publish/summary.md`（gitignored）。
+  2026-12-29 已 fast-forward 推送 `origin/main`（`0cc3c9c..bbba52a`，远端 HEAD `bbba52a`），并把
+  APK 与 `update.json` 原子发布到 `lgz`；公网 GET/HEAD/下载、healthcheck 与 1.5.0 → 1.5.1 应用内
+  更新（检查 → 下载校验 → 系统安装 → 1.5.1 已是最新版本）e2e 均通过。
+- 1.5.0（versionCode 17，7,434,778 字节，SHA-256
+  `c8f268efe9164be7e83de6d241dca23a7655a3d0b88f64f86c07b42193fcc2dd`）曾作为发布版本（旧
+  `update.json` 指向 1.5.0），现已被 1.5.1 取代；1.5.0 与 1.4.1 的 APK 仍保留在远端。本地 1.4.1
+  的历史 release 包 `dist/mwi-shell-1.4.1.apk`（7,419,622 字节，SHA-256
   `b0a5a1c4bc84d09f20c3da833e3ec5e7f583ddb809a318d47ce5d2034f7521e3`）与 1.4.0 的产物
   `dist/mwi-shell-1.4.0.apk`（7,419,618 字节，SHA-256
   `f1f302ec1a683ae79e7f82cb0067813bc596c645db5c35aee171f4ecdf822c95`）保留未改动。
 - **1.5.0 的 QA 验收结论为 PASS**（历史；启动日志实时上传与 `lgz` 托管，debug 构建 + Android 15 /
-  API 35 模拟器，2026-12-29），详见 [releases/1.5.0.md](releases/1.5.0.md)；该版本未发布，
-  远端仍为 1.4.1。
-- 1.4.1 是用于验证应用内自更新的已发布版本，包含 1.4.0 全部能力（应用自身更新入口在
-  更多 → 检查应用更新）。**1.4.0 与 1.4.1 的 QA 验收结论均为 PASS**（Android 15 / API 35 模拟器，
-  2026-12-28）：1.4.0 基线验证同签名覆盖安装、九项菜单与检查超时失败 / 重试 / 关闭；1.4.1 端到端
+  API 35 模拟器，2026-12-29；当时未发布），详见 [releases/1.5.0.md](releases/1.5.0.md)；1.5.0
+  后续曾作为发布版本，现由 1.5.1 取代。
+- 1.4.1 是用于验证应用内自更新的历史已发布版本（现由 1.5.1 取代），包含 1.4.0 全部能力
+  （应用自身更新入口在更多 → 检查应用更新）。**1.4.0 与 1.4.1 的 QA 验收结论均为 PASS**
+  （Android 15 / API 35 模拟器，2026-12-28）：1.4.0 基线验证同签名覆盖安装、九项菜单与检查超时
+  失败 / 重试 / 关闭；1.4.1 端到端
   验证 1.4.0 → 检查应用更新 → 远程下载 7,419,622 字节 APK → 未知来源授权 → 系统安装器确认覆盖
   升级 → 冷启动与再次检查“已是最新版本”。详见 [releases/1.4.0.md](releases/1.4.0.md)、
   [releases/1.4.1.md](releases/1.4.1.md)；实现与校验约定见
